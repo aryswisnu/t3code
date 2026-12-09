@@ -96,6 +96,7 @@ export function SplitThreadLayout(props: {
         <div
           className={cn("absolute flex min-h-0 flex-col", slotBorders(primarySlot))}
           style={slotStyle(primarySlot, rows)}
+          data-split-primary={split ? "" : undefined}
           onFocusCapture={() => setActiveSplitPane(PRIMARY_PANE_ID)}
           onPointerDownCapture={() => setActiveSplitPane(PRIMARY_PANE_ID)}
         >
