@@ -794,7 +794,7 @@ describe("MessagesTimeline messages", () => {
         timelineEntries={[message("Short child reply.", { role: "assistant" }, "child-0")]}
       />,
     );
-    expect(screen.text()).toContain("Subagent of");
+    expect(screen.text()).toContain("Sub session of");
     const viewport = props.listRef.current!.getScrollableNode()!;
     const end = () => viewport.scrollHeight - viewport.clientHeight;
     // Distance from the end as each scroll lands, against the content height at that moment.

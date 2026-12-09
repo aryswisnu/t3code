@@ -18,7 +18,7 @@ export const SIDEBAR_ROW_ITEMS = [
     id: "agents",
     label: msg({ context: "the AI provider running a thread, shown as its logo" })`Provider`,
   },
-  { id: "subagents", label: msg("Running subagents") },
+  { id: "subagents", label: msg("Running sub sessions") },
   // A thread's status, such as Working or Done, shows in the time's place.
   {
     id: "time",

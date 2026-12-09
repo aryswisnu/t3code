@@ -82,13 +82,13 @@ export function SubagentPaneHeader(props: {
             <Button
               variant="ghost-muted"
               size="icon-xs"
-              aria-label={gt`Back to subagents`}
+              aria-label={gt`Back to sub sessions`}
               onClick={props.onBackToSubagents}
             >
               <ArrowLeftIcon />
             </Button>
           }
-          label={gt`Back to subagents`}
+          label={gt`Back to sub sessions`}
           side="bottom"
         />
       ) : null}
@@ -302,7 +302,7 @@ export default function SideThreadPane(props: {
         title:
           stopTarget.kind === "workflow"
             ? gt`Could not stop workflow`
-            : gt`Could not stop subagent`,
+            : gt`Could not stop sub session`,
       });
     }
   };
@@ -329,7 +329,7 @@ export default function SideThreadPane(props: {
     thread === null
       ? isSideChat
         ? gt`Side chat`
-        : gt`Subagent`
+        : gt`Sub session`
       : isSideChat
         ? thread.title
         : formatSubagentDisplayTitle(thread.title);
@@ -424,7 +424,7 @@ export default function SideThreadPane(props: {
                       aria-label={
                         stopTarget.kind === "workflow"
                           ? gt`Stop entire workflow`
-                          : gt`Stop subagent`
+                          : gt`Stop sub session`
                       }
                       disabled={stopping}
                       onClick={() => void stopSubagent()}
@@ -440,7 +440,7 @@ export default function SideThreadPane(props: {
                     stopTarget.kind === "workflow" ? (
                       <T>Stop entire workflow</T>
                     ) : (
-                      <T>Stop subagent</T>
+                      <T>Stop sub session</T>
                     )
                   }
                   side="bottom"

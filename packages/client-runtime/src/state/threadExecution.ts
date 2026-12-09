@@ -703,13 +703,13 @@ const BACKGROUND_WORK_KINDS: Record<
 > = {
   subagent: {
     order: 0,
-    singular: msg("subagent"),
+    singular: msg("sub session"),
     count: ({ count }: { count: number }) =>
       msg`${plural(
         { count },
         {
-          one: part`${{ count }} subagent`,
-          other: part`${{ count }} subagents`,
+          one: part`${{ count }} sub session`,
+          other: part`${{ count }} sub sessions`,
         },
       )}`,
   },
@@ -929,7 +929,9 @@ export function presentPendingBackgroundWork(
 function backgroundWorkSingleTitle(kind: BackgroundWorkKind, waiting: boolean, resolve: M): string {
   switch (kind) {
     case "subagent":
-      return waiting ? resolve(msg("Waiting on a subagent")) : resolve(msg("Running a subagent"));
+      return waiting
+        ? resolve(msg("Waiting on a sub session"))
+        : resolve(msg("Running a sub session"));
     case "command":
       return waiting ? resolve(msg("Waiting on a command")) : resolve(msg("Running a command"));
     case "monitor":

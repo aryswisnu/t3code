@@ -116,8 +116,8 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
   const label = gt`${plural(
     { count: members.length },
     {
-      one: part`${{ count: members.length }} subagent`,
-      other: part`${{ count: members.length }} subagents`,
+      one: part`${{ count: members.length }} sub session`,
+      other: part`${{ count: members.length }} sub sessions`,
     },
   )}`;
   const statusSummary = summarizeSubagentStatuses(

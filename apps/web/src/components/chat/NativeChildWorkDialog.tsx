@@ -38,16 +38,16 @@ export function NativeChildWorkDialog(props: {
       <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
         <ListTreeIcon />
         <span className="@max-[420px]/composer-surface:sr-only">
-          <T>Subagent work</T>
+          <T>Sub session work</T>
         </span>
       </Button>
       <DialogPopup className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>
-            <T>Subagent work</T>
+            <T>Sub session work</T>
           </DialogTitle>
           <DialogDescription>
-            <T>Read only. These subagents cannot take messages.</T>
+            <T>Read only. These sub sessions cannot take messages.</T>
           </DialogDescription>
         </DialogHeader>
         {open ? <NativeChildWorkContent {...props} /> : null}
@@ -78,7 +78,7 @@ function NativeChildWorkContent(props: {
           </p>
         ) : children.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            <T>The provider has no record of which subagents this call started.</T>
+            <T>The provider has no record of which sub sessions this call started.</T>
           </p>
         ) : (
           children.map((child) => <NativeChild key={child.conversationId} child={child} />)
@@ -96,7 +96,7 @@ function NativeChildWorkContent(props: {
 function NativeChild(props: { readonly child: OrchestrationV2NativeChildWork }) {
   const { child } = props;
   const gt = useGT();
-  const role = child.role || gt`Subagent`;
+  const role = child.role || gt`Sub session`;
   return (
     <section aria-label={role} className="flex min-w-0 flex-col gap-2">
       <h3 className="text-sm font-medium text-foreground">{role}</h3>

@@ -189,7 +189,7 @@ export function V2LifecycleRow(props: {
         origin={item.origin}
         status={item.status}
         driver={item.driver}
-        title={formatSubagentDisplayTitle(item.title ?? gt`Subagent`)}
+        title={formatSubagentDisplayTitle(item.title ?? gt`Sub session`)}
         result={item.result}
         progress={item.progress}
         startedAt={item.startedAt}
@@ -419,7 +419,7 @@ export function SubagentNotificationLink(props: {
       origin={agent.origin}
       status={agent.status}
       driver={agent.driver}
-      title={formatSubagentDisplayTitle(agent.title ?? gt`Subagent`)}
+      title={formatSubagentDisplayTitle(agent.title ?? gt`Sub session`)}
       result={agent.result}
       progress={agent.progress}
       startedAt={agent.startedAt}

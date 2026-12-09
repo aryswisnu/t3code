@@ -1429,7 +1429,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                   })`Context from`
                 : gt({
                     context: "divider label; the parent thread title follows as a link",
-                  })`Subagent of`)
+                  })`Sub session of`)
             }
             detail={
               parentThreadLink.environmentLabel === undefined

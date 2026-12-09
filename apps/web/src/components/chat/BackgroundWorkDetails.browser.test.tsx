@@ -97,7 +97,7 @@ it("offers to open a subagent running in a linked environment", async () => {
   );
   await screen.getByRole("button", { name: "Details", exact: true }).click();
   await expect
-    .element(page.getByRole("dialog").getByRole("button", { name: "Open subagent" }))
+    .element(page.getByRole("dialog").getByRole("button", { name: "Open sub session" }))
     .toBeVisible();
 });
 

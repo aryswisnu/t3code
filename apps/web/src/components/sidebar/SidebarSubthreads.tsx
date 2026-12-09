@@ -166,8 +166,8 @@ export function SidebarSubthreads(props: {
           {gt`${plural(
             { count: children.length },
             {
-              one: part`${{ count: children.length }} subagent`,
-              other: part`${{ count: children.length }} subagents`,
+              one: part`${{ count: children.length }} sub session`,
+              other: part`${{ count: children.length }} sub sessions`,
             },
           )}`}
         </button>

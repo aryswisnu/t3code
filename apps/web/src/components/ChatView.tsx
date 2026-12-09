@@ -3334,7 +3334,7 @@ export default function ChatView(props: ChatViewProps) {
     activeThread?.lineage.sideChat === true
       ? gt`Side chats cannot start side chats.`
       : isSubagentThread
-        ? gt`Subagent threads cannot start side chats.`
+        ? gt`Sub session threads cannot start side chats.`
         : serverConfig === null
           ? gt`Side chats are not ready yet. Try again in a moment.`
           : serverConfig.environment.capabilities.sideChats !== true
@@ -4177,7 +4177,7 @@ export default function ChatView(props: ChatViewProps) {
               {...workspaceAreaProps(
                 "composer",
                 2,
-                showProviderSubagentBar ? "Subagent" : undefined,
+                showProviderSubagentBar ? "Sub session" : undefined,
               )}
               ref={(overlay: HTMLDivElement | null) => {
                 setComposerOverlayElement(overlay);

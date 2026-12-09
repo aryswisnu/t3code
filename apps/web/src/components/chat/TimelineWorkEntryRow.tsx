@@ -980,7 +980,7 @@ function NotifiedSubagentOpenButton(props: {
   const handlers = trigger((intent) => props.onOpenThread(props.threadId, undefined, intent));
   return (
     <InlineButton
-      aria-label={gt`Open subagent thread`}
+      aria-label={gt`Open sub session thread`}
       {...handlers}
       onClick={(event) => {
         event.stopPropagation();
@@ -991,7 +991,7 @@ function NotifiedSubagentOpenButton(props: {
         handlers.onKeyDown?.(event);
       }}
     >
-      <T>Open subagent</T>
+      <T>Open sub session</T>
     </InlineButton>
   );
 }

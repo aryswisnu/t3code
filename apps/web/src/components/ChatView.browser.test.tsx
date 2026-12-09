@@ -813,7 +813,7 @@ it("a delegated thread names its source by the environment's current name in bot
     router: false,
   });
 
-  await expect.element(page.getByText("Subagent of")).toBeVisible();
+  await expect.element(page.getByText("Sub session of")).toBeVisible();
   await expect
     .element(page.getByText(/^From /), { timeout: 5_000 })
     .toHaveTextContent("From Render scenarios");

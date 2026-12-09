@@ -355,7 +355,7 @@ function RemoteSubagentRow(props: {
     nonEmptyTitle(childShell?.title) ??
       nonEmptyTitle(titles.data?.[childRef.threadId]) ??
       nonEmptyTitle(subagent.title) ??
-      gt`Subagent`,
+      gt`Sub session`,
   );
   const opener = useLinkedThreadOpener(ctx.threadRef, remoteChild, title);
   const provider = ctx.providersByEnvironment
@@ -462,7 +462,7 @@ function SubagentRowItem(props: {
       nonEmptyTitle(childShell?.title) ??
       nonEmptyTitle(subagent?.title) ??
       (subagent && subagent.prompt.trim().length > 0 ? promptTitle(subagent.prompt) : null) ??
-      gt`Subagent`,
+      gt`Sub session`,
   );
   const childSelection =
     subagent?.origin === "app_owned" ? childShell?.modelSelection : subagent?.modelSelection;
@@ -745,13 +745,13 @@ function SubagentRowItem(props: {
                   label={
                     stopTarget.kind === "workflow"
                       ? gt`Stop entire workflow`
-                      : gt`Stop subagent ${{ threadTitle: title }}`
+                      : gt`Stop sub session ${{ threadTitle: title }}`
                   }
                   tooltip={
                     stopTarget.kind === "workflow" ? (
                       <T>Stop entire workflow</T>
                     ) : (
-                      <T>Stop subagent</T>
+                      <T>Stop sub session</T>
                     )
                   }
                   disabled={ctx.stoppingId !== null}
@@ -882,7 +882,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
       toastManager.add({
         type: "error",
         title:
-          target.kind === "workflow" ? gt`Could not stop workflow` : gt`Could not stop subagent`,
+          target.kind === "workflow" ? gt`Could not stop workflow` : gt`Could not stop sub session`,
       });
     }
   };
@@ -908,9 +908,9 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
             <BotIcon aria-hidden className="size-6 text-muted-foreground/60" />
             <p className="text-sm font-medium">
               {familyReadState === "failed" ? (
-                <T>Could not load subagents</T>
+                <T>Could not load sub sessions</T>
               ) : (
-                <T>No subagents yet</T>
+                <T>No sub sessions yet</T>
               )}
             </p>
             {familyReadState === "failed" ? (
@@ -954,7 +954,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         <div data-testid="thread-subagents-panel" className="flex h-full min-h-0 flex-col">
           <ScrollArea scrollFade className="min-h-0 flex-1">
             <div className="flex flex-col p-1.5">
-              <ul aria-label={gt`Subagents`} className="m-0 flex list-none flex-col p-0">
+              <ul aria-label={gt`Sub sessions`} className="m-0 flex list-none flex-col p-0">
                 {overview.rows.map((row) => (
                   <SubagentRowItem key={row.key} row={row} />
                 ))}
@@ -962,7 +962,7 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
               {familyReadState === "failed" ? (
                 <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/60 px-2 pt-2 text-xs text-muted-foreground">
                   <span className="min-w-0 truncate">
-                    <T>Could not load subagents</T>
+                    <T>Could not load sub sessions</T>
                   </span>
                   <Button
                     size="xs"
@@ -983,8 +983,8 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
               {gt`${plural(
                 { count: overview.totalCount },
                 {
-                  one: part`${{ count: overview.totalCount }} subagent`,
-                  other: part`${{ count: overview.totalCount }} subagents`,
+                  one: part`${{ count: overview.totalCount }} sub session`,
+                  other: part`${{ count: overview.totalCount }} sub sessions`,
                 },
               )}`}
             </span>

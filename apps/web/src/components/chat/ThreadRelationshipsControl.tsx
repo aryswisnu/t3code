@@ -248,7 +248,7 @@ function relationshipHint(
   if (edge.kind === "transfer") return resolve(msg("Open context transfer in this chat"));
   if (edge.kind === "subagent") {
     return edge.sourceThreadId === currentThreadId
-      ? resolve(msg("Open subagent"))
+      ? resolve(msg("Open sub session"))
       : resolve(msg("Open parent agent in this chat"));
   }
   return edge.sourceThreadId === currentThreadId
@@ -341,7 +341,7 @@ function RemoteSubagentRow(props: {
   };
   const showElapsed = !failed && deriveSubagentElapsedMs(timing, 0) !== null;
   const title = relationshipThreadTitle({
-    title: child?.title ?? titles.data?.[childRef.threadId] ?? props.agent.title ?? gt`Subagent`,
+    title: child?.title ?? titles.data?.[childRef.threadId] ?? props.agent.title ?? gt`Sub session`,
     isSubagent: true,
   });
   const opener = useLinkedThreadOpener(props.parentRef, remoteChild, title);
@@ -838,7 +838,7 @@ export function ThreadRelationshipsPanel(props: {
     });
     setStoppingId(null);
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: gt`Could not stop subagent` });
+      toastManager.add({ type: "error", title: gt`Could not stop sub session` });
     }
   };
 
@@ -1099,14 +1099,14 @@ export function ThreadRelationshipsPanel(props: {
                   variant="ghost"
                   part="icon"
                   tone="destructive"
-                  aria-label={gt`Stop subagent ${{ threadTitle }}`}
+                  aria-label={gt`Stop sub session ${{ threadTitle }}`}
                   disabled={stoppingId !== null}
                   onClick={() => void stopSubagent(threadId, agent)}
                 />
               }
               label={
                 <>
-                  <T>Stop subagent</T>
+                  <T>Stop sub session</T>
                 </>
               }
               side="left"
@@ -1161,11 +1161,11 @@ export function ThreadRelationshipsPanel(props: {
                         size="icon-xs"
                         variant="ghost"
                         part="icon"
-                        aria-label={gt`Open subagents in panel`}
+                        aria-label={gt`Open sub sessions in panel`}
                         onClick={() => useRightPanelStore.getState().open(ref, "subagents")}
                       />
                     }
-                    label={gt`Open subagents in panel`}
+                    label={gt`Open sub sessions in panel`}
                     side="left"
                   >
                     <PanelRightIcon className="size-3.5" />

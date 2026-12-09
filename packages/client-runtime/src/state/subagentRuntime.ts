@@ -105,8 +105,8 @@ export function waitingOnSubagentsLabel(count: number, resolve: M = mFallback): 
     msg`${plural(
       { count },
       {
-        "=1": "Waiting on a subagent",
-        other: part`Waiting on ${{ count }} subagents`,
+        "=1": "Waiting on a sub session",
+        other: part`Waiting on ${{ count }} sub sessions`,
       },
     )}`,
   );

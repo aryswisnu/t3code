@@ -1073,10 +1073,10 @@ describe("sidebar thread card layout", () => {
       '[data-thread-item$="thread-working-solo"]',
     )!;
 
-    const badge = withBadgeRow.querySelector('[role="img"][aria-label="4 subagents running"]');
+    const badge = withBadgeRow.querySelector('[role="img"][aria-label="4 sub sessions running"]');
     expect(badge).not.toBeNull();
     expect(badge?.textContent).toBe("4");
-    expect(withoutBadgeRow.querySelector('[role="img"][aria-label*="subagent"]')).toBeNull();
+    expect(withoutBadgeRow.querySelector('[role="img"][aria-label*="sub session"]')).toBeNull();
   });
 });
 
@@ -1136,7 +1136,7 @@ describe("sidebar subagent children", () => {
 
     {
       await using screen = await render(sidebar);
-      const toggle = screen.getByRole("button", { name: "1 subagent" });
+      const toggle = screen.getByRole("button", { name: "1 sub session" });
       // Collapsed by default: the child is listed nowhere until its parent opens.
       await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
       expect(childRow(screen.container)).toBeNull();
@@ -1153,7 +1153,7 @@ describe("sidebar subagent children", () => {
     {
       // A fresh mount keeps the expanded parent.
       await using screen = await render(sidebar);
-      const toggle = screen.getByRole("button", { name: "1 subagent" });
+      const toggle = screen.getByRole("button", { name: "1 sub session" });
       await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
       expect(childRow(screen.container)).not.toBeNull();
 
@@ -1214,7 +1214,7 @@ describe("sidebar subagent children", () => {
         `[data-thread-item$="${task.id}"] [data-sidebar-row]`,
       );
     // The local subagent and the delegated task count together.
-    const toggle = screen.getByRole("button", { name: "2 subagents" });
+    const toggle = screen.getByRole("button", { name: "2 sub sessions" });
     await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
     expect(taskRows()).toHaveLength(0);
 

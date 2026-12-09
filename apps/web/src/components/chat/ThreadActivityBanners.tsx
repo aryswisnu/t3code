@@ -84,7 +84,7 @@ export function childInputNowItem(
     title: childThreadInputsTitle(childThreadInputs, resolve),
     waitingLabel: childThreadInputs.every((child) => child.lineage.sideChat === true)
       ? resolve(msg("Side chat waiting"))
-      : resolve(msg("Subagent waiting")),
+      : resolve(msg("Sub session waiting")),
     description: childThreadInputs.map((child, index) => (
       <Fragment key={child.id}>
         {index > 0 ? " " : null}

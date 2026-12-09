@@ -677,7 +677,7 @@ function itemSummary(
       ? dynamicToolTitle(item.toolName, item.input, item.title, resolve)
       : undefined) ?? item.title?.trim();
   if (item.type === "subagent")
-    return formatSubagentDisplayTitle(title || resolve(msg("Subagent")));
+    return formatSubagentDisplayTitle(title || resolve(msg("Sub session")));
   if (title) return toolPresentation?.displayName ?? capitalizePhrase(title);
   switch (item.type) {
     case "reasoning":

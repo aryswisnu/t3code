@@ -1585,7 +1585,7 @@ describe("buildThreadFeed", () => {
           },
         ]),
       ),
-    ).toBe("Waiting on 2 subagents");
+    ).toBe("Waiting on 2 sub sessions");
     expect(
       thinkingLabel(
         present([

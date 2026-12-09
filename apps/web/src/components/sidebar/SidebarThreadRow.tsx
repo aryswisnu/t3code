@@ -1513,8 +1513,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const subagentsLabel = gt`${plural(
     { count: runningSubagents },
     {
-      one: part`${n} subagent running`,
-      other: part`${n} subagents running`,
+      one: part`${n} sub session running`,
+      other: part`${n} sub sessions running`,
     },
   )}`;
   const subagentsBadge =

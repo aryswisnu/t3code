@@ -51,7 +51,7 @@ function RemoteSubagentOpenButton(props: {
         { panel: opener.mode === "linked" },
       )}
     >
-      <T>Open subagent</T>
+      <T>Open sub session</T>
     </Button>
   );
 }
@@ -74,7 +74,7 @@ export function BackgroundWorkDetails(props: {
   const kindLabel = (kind: string) => {
     switch (kind) {
       case "subagent":
-        return gt({ context: "kind of background work" })`subagent`;
+        return gt({ context: "kind of background work" })`sub session`;
       case "command":
         return gt({ context: "kind of background work" })`command`;
       case "monitor":
@@ -199,7 +199,7 @@ export function BackgroundWorkDetails(props: {
                         props.onOpenThread(childThreadId, undefined, intent);
                       })}
                     >
-                      <T>Open subagent</T>
+                      <T>Open sub session</T>
                     </Button>
                   ) : remoteChild ? (
                     <RemoteSubagentOpenButton
