@@ -9,6 +9,7 @@ import { T, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
 import ChatView from "./ChatView";
+import { SplitThreadLayout } from "./SplitThreadLayout";
 import { PoppedOutThreadState } from "./ThreadPopoutHost";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { Button } from "./ui/button";
@@ -271,7 +272,9 @@ export function ThreadRouteView({
       inert={background}
     >
       <BackgroundThreadContext value={background}>
-        <HiddenThreadContext value={background}>{view}</HiddenThreadContext>
+        <HiddenThreadContext value={background}>
+          <SplitThreadLayout primary={view} primaryTarget={target} />
+        </HiddenThreadContext>
       </BackgroundThreadContext>
       {background ? null : redirect}
     </SidebarInset>

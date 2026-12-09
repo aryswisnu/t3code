@@ -538,6 +538,8 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "composer.branch": msg("Composer: Branch"),
   "chat.new": msg("Chat: New"),
   "chat.newLocal": msg("Chat: New Local"),
+  "chat.newInSplit": msg("Chat: New in Split Pane"),
+  "splitView.closePane": msg("Split View: Close Pane"),
   "chat.newWithoutProject": msg("Chat: New Without Project"),
   "chat.find": msg("Chat: Find"),
   "editor.openFavorite": msg("Editor: Open Favorite"),

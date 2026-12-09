@@ -87,6 +87,7 @@ The last matching rule in `keybindings.json` wins, even across different command
 - `thread.undo` (`mod+z`): Undoes recent sidebar actions (unpin, settle, snooze, archive, discard draft) within 5 seconds, including consecutive actions of the same kind.
 - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.
 - `chat.new` / `chat.newLocal` / `chat.newWithoutProject` (`mod+alt+n`): Start new threads using your [new-thread defaults](./thread-sidebar.md#start-a-thread) or [without a project](./thread-sidebar.md#start-without-a-project).
+- `chat.newInSplit` (`mod+shift+n`): Starts a new thread in a split pane beside the threads on screen. Option-click (Alt-click) a thread in the sidebar to open it in a pane too. Panes fill each row while they stay readable, then start a new row. `splitView.closePane` (unbound) closes the focused pane.
 
 ## Reserved and platform shortcuts
 

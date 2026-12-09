@@ -119,6 +119,8 @@ export function createNewThreadHandler(router: AnyRouter) {
        * never the project's ordinary draft, and an ordinary call never opens or changes it.
        */
       group?: ThreadGroup;
+      /** False leaves the route alone, for a caller that shows the draft itself, such as a split pane. */
+      navigate?: boolean;
     },
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     const projects = readProjects();
@@ -363,8 +365,9 @@ export function createNewThreadHandler(router: AnyRouter) {
         applyProjectFile?.(emptyStoredDraftThread.draftId);
         const routeTargetAfterWrites = getCurrentRouteTarget();
         if (
-          routeTargetAfterWrites?.kind === "draft" &&
-          routeTargetAfterWrites.draftId === emptyStoredDraftThread.draftId
+          options?.navigate === false ||
+          (routeTargetAfterWrites?.kind === "draft" &&
+            routeTargetAfterWrites.draftId === emptyStoredDraftThread.draftId)
         ) {
           return opened;
         }
@@ -435,6 +438,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       }
       seedPrompt(draftId);
       defaultEnvMode?.applyProjectFile(draftId);
+      if (options?.navigate === false) return { draftId, threadId };
       await router.navigate({
         to: "/draft/$draftId",
         params: { draftId },

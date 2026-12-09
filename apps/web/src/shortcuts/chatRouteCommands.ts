@@ -18,7 +18,7 @@ import {
 } from "../hooks/useHandleNewThread";
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { getClientSettings } from "../hooks/useSettings";
-import { startNewThreadFromContext } from "../lib/chatThreadActions";
+import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -28,6 +28,7 @@ import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { environmentPresentations } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { readEnvironmentScope } from "../state/session";
+import { closeSplitPane, openInSplitPane, readActiveSplitPane } from "../splitViewStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { resolveThreadRouteTarget } from "../threadRoutes";
@@ -73,9 +74,8 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       ? selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, threadRef) === "preview"
       : false;
   };
-  const readThreadContext = () => {
+  const readThreadContext = (target = readRouteTarget()) => {
     const lastUsedProjectKey = readLastUsedProjectKey();
-    const target = readRouteTarget();
     const drafts = useComposerDraftStore.getState();
     const activeThread = target?.kind === "server" ? readThreadShell(target.threadRef) : null;
     const activeDraftThread = target
@@ -121,6 +121,23 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     });
   };
 
+  // The new draft joins the split; the project follows the pane that has focus.
+  const startNewInSplit: CommandHandler = (event) => {
+    const primary = readRouteTarget();
+    if (primary === null) return startNewLocal(event);
+    claim(event);
+    const projectRef = resolveThreadActionProjectRef(
+      readThreadContext(readActiveSplitPane()?.target ?? primary),
+    );
+    if (projectRef === null) {
+      openCommandPalette({ open: "new-thread-in" });
+      return;
+    }
+    void handleNewThread(projectRef, { navigate: false }).then((opened) => {
+      if (opened) openInSplitPane({ kind: "draft", draftId: opened.draftId }, readRouteTarget());
+    });
+  };
+
   const previewCommand =
     (action: PreviewAction): CommandHandler =>
     (event) => {
@@ -133,6 +150,13 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
   return registerCommands(
     {
       "chat.newLocal": startNewLocal,
+      "chat.newInSplit": startNewInSplit,
+      "splitView.closePane": (event) => {
+        const pane = readActiveSplitPane();
+        if (pane === null) return false;
+        claim(event);
+        closeSplitPane(pane.id);
+      },
       "chat.newWithoutProject": (event) => {
         const { activeThread, activeDraftThread } = readThreadContext();
         const environmentId = scratch.scratchEnvironmentId(
