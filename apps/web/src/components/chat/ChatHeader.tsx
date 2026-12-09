@@ -5,7 +5,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "~/contextMenuSource";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   resolveProjectDisplayTitle,
   selectProjectGroupingSettings,
@@ -15,6 +15,7 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { Link } from "@tanstack/react-router";
 import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import {
@@ -32,7 +33,7 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
-import { useProjects } from "../../state/entities";
+import { useProjects, useThreadAncestry } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { useAtomValue } from "@effect/atom-react";
@@ -51,6 +52,9 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { collapseThreadAncestry, type ThreadAncestor } from "./threadAncestry.logic";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -59,8 +63,6 @@ interface ChatHeaderProps {
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
-  parentThreadLink: { threadId: ThreadId; title: string } | null;
-  onOpenThread: (threadId: ThreadId) => void;
   rightPanelOpen: boolean;
   onNewThreadInProject: () => void;
   onOpenProjectSettings?: (() => void) | undefined;
@@ -84,8 +86,6 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadLinkOrigin,
   isServerThread,
   activeProject,
-  parentThreadLink,
-  onOpenThread,
   rightPanelOpen,
   onNewThreadInProject,
   onOpenProjectSettings,
@@ -104,6 +104,12 @@ export const ChatHeader = memo(function ChatHeader({
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
+  const ancestors = useThreadAncestry(activeThreadRef);
+  const ancestry = collapseThreadAncestry(ancestors);
+  const parentThreadPlaceholder = gt`Parent thread`;
+  const ancestorTitles = ancestors
+    .map((ancestor) => ancestor.title ?? parentThreadPlaceholder)
+    .join("\n");
   const canOperateThread = useEnvironmentScope(
     activeThreadEnvironmentId,
     AuthOrchestrationOperateScope,
@@ -135,7 +141,7 @@ export const ChatHeader = memo(function ChatHeader({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the breadcrumb list DOM via ResizeObserver, a frame and font loads to collapse the parent title
   useEffect(() => {
     const list = breadcrumbContainerRef.current?.querySelector("ol");
-    if (!list || !parentThreadLink) return;
+    if (!list || ancestors.length === 0) return;
     const measure = () => {
       const gap = Number.parseFloat(getComputedStyle(list).columnGap) || 0;
       const width = Array.from(list.children).reduce(
@@ -145,9 +151,7 @@ export const ChatHeader = memo(function ChatHeader({
           return (
             total +
             (item.firstElementChild?.getBoundingClientRect().width ?? 0) +
-            (label && getComputedStyle(label).maxWidth === "none"
-              ? label.scrollWidth - label.clientWidth
-              : 0) -
+            (label ? labelOverflow(label) : 0) -
             (ellipsis?.getBoundingClientRect().width ?? 0)
           );
         },
@@ -165,10 +169,11 @@ export const ChatHeader = memo(function ChatHeader({
       stopObserving();
     };
   }, [
-    // Title, font and rename changes resize the breadcrumb text without resizing the list, so it re-measures.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Title, font and rename changes resize the breadcrumb text without resizing the list, so it re-measures.
     activeProjectName,
     activeThreadTitle,
-    parentThreadLink,
+    ancestors.length,
+    ancestorTitles,
     interfaceFont,
     isRenamingTitle,
   ]);
@@ -316,38 +321,68 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        {parentThreadLink ? (
+        {ancestry.leading.map((ancestor) => (
+          <ThreadAncestorCrumb
+            key={scopedThreadKey(ancestor.ref)}
+            ancestor={ancestor}
+            placeholder={parentThreadPlaceholder}
+            collapse={collapseParentTitle}
+          />
+        ))}
+        {ancestry.collapsed.length > 0 ? (
           <>
             <WorkspaceBreadcrumbItem>
-              <SharedTooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label={gt`Open parent thread: ${{ title: parentThreadLink.title }}`}
-                    onClick={() => onOpenThread(parentThreadLink.threadId)}
-                    className="inline-flex min-w-0 max-w-full cursor-pointer items-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  />
-                }
-                label={parentThreadLink.title}
-              >
-                <WorkspaceBreadcrumbText
-                  aria-hidden
-                  className={collapseParentTitle ? "w-0" : undefined}
+              <Menu>
+                <SharedTooltipTrigger
+                  render={
+                    <MenuTrigger
+                      render={
+                        <button
+                          type="button"
+                          aria-label={gt`Show hidden parent threads`}
+                          className="inline-flex cursor-pointer items-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                        />
+                      }
+                    />
+                  }
+                  label={ancestry.collapsed
+                    .map((ancestor) => ancestor.title ?? parentThreadPlaceholder)
+                    .join(" / ")}
                 >
-                  {parentThreadLink.title}
-                </WorkspaceBreadcrumbText>
-                {collapseParentTitle ? (
-                  <span aria-hidden data-parent-breadcrumb-ellipsis>
-                    ...
-                  </span>
-                ) : null}
-              </SharedTooltipTrigger>
+                  <WorkspaceBreadcrumbText aria-hidden>…</WorkspaceBreadcrumbText>
+                </SharedTooltipTrigger>
+                <MenuPopup align="start">
+                  {ancestry.collapsed.map((ancestor) => (
+                    <MenuItem
+                      key={scopedThreadKey(ancestor.ref)}
+                      render={
+                        <Link
+                          to="/$environmentId/$threadId"
+                          params={buildThreadRouteParams(ancestor.ref)}
+                        />
+                      }
+                    >
+                      <span className="max-w-80 truncate">
+                        {ancestor.title ?? parentThreadPlaceholder}
+                      </span>
+                    </MenuItem>
+                  ))}
+                </MenuPopup>
+              </Menu>
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator>
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
+        {ancestry.trailing.map((ancestor) => (
+          <ThreadAncestorCrumb
+            key={scopedThreadKey(ancestor.ref)}
+            ancestor={ancestor}
+            placeholder={parentThreadPlaceholder}
+            collapse={collapseParentTitle}
+          />
+        ))}
         <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
           {renamingTitle !== null ? (
             <input
@@ -431,3 +466,57 @@ export const ChatHeader = memo(function ChatHeader({
     </div>
   );
 });
+
+/** How much wider the label would be shown whole, up to a fixed max width; a relative one fits its item. */
+function labelOverflow(label: Element): number {
+  const { maxWidth } = getComputedStyle(label);
+  if (maxWidth === "none") return label.scrollWidth - label.clientWidth;
+  if (!maxWidth.endsWith("px")) return 0;
+  return Math.min(label.scrollWidth, Number.parseFloat(maxWidth)) - label.clientWidth;
+}
+
+function ThreadAncestorCrumb({
+  ancestor,
+  placeholder,
+  collapse,
+}: {
+  readonly ancestor: ThreadAncestor;
+  readonly placeholder: string;
+  readonly collapse: boolean;
+}) {
+  const gt = useGT();
+  const title = ancestor.title ?? placeholder;
+  return (
+    <>
+      <WorkspaceBreadcrumbItem>
+        <SharedTooltipTrigger
+          render={
+            <Link
+              to="/$environmentId/$threadId"
+              params={buildThreadRouteParams(ancestor.ref)}
+              aria-label={gt`Open parent thread: ${{ title }}`}
+              className="inline-flex min-w-0 max-w-full cursor-pointer items-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            />
+          }
+          label={title}
+        >
+          <WorkspaceBreadcrumbText
+            aria-hidden
+            dir={textDirection(title)}
+            className={cn("max-w-64", collapse && "w-0")}
+          >
+            {title}
+          </WorkspaceBreadcrumbText>
+          {collapse ? (
+            <span aria-hidden data-parent-breadcrumb-ellipsis>
+              ...
+            </span>
+          ) : null}
+        </SharedTooltipTrigger>
+      </WorkspaceBreadcrumbItem>
+      <WorkspaceBreadcrumbSeparator>
+        <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
+      </WorkspaceBreadcrumbSeparator>
+    </>
+  );
+}

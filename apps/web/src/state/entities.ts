@@ -43,6 +43,10 @@ import {
 import { environmentThreadDetails, environmentThreadShells } from "./threads";
 import { waitForAtomValue } from "./waitForAtomValue";
 import { m } from "../i18n/messages";
+import {
+  resolveThreadAncestry,
+  type ThreadAncestor,
+} from "../components/chat/threadAncestry.logic";
 
 const EMPTY_THREAD_REFS: ReadonlyArray<ScopedThreadRef> = Object.freeze([]);
 const EMPTY_VISIBLE_TURN_ITEMS: ReadonlyArray<OrchestrationV2ProjectedTurnItem> = Object.freeze([]);
@@ -499,6 +503,34 @@ export function useThreadRelationshipShells(
   ref: ScopedThreadRef,
 ): ReadonlyArray<OrchestrationV2ThreadShell> {
   return useAtomValue(relationshipShellsAtomFamily(threadKey(ref)));
+}
+
+const threadAncestryAtomFamily = Atom.family((key: string) => {
+  const ref = parseThreadKey(key);
+  let previous: ReadonlyArray<ThreadAncestor> = [];
+  return Atom.make((get) => {
+    const next = resolveThreadAncestry({
+      ref,
+      readShell: (target) => get(environmentThreadShells.quietThreadShellAtom(target)),
+      canOpenEnvironment: (environmentId) =>
+        get(environmentPresentations.presentationAtom(environmentId)) !== null,
+    });
+    const same =
+      next.length === previous.length &&
+      next.every(
+        (ancestor, index) =>
+          ancestor.title === previous[index]!.title &&
+          threadKey(ancestor.ref) === threadKey(previous[index]!.ref),
+      );
+    if (same) return previous;
+    previous = next;
+    return next;
+  }).pipe(Atom.withLabel(`web-thread-ancestry:${key}`));
+});
+
+/** The threads above this one, root first; see resolveThreadAncestry. */
+export function useThreadAncestry(ref: ScopedThreadRef): ReadonlyArray<ThreadAncestor> {
+  return useAtomValue(threadAncestryAtomFamily(threadKey(ref)));
 }
 
 const EMPTY_SUBAGENT_SHELLS: ReadonlyArray<OrchestrationV2ThreadShell> = [];
