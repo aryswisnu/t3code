@@ -6,7 +6,7 @@ import { BotIcon, ChevronDownIcon } from "lucide-react";
 import { type ComponentProps, memo, type ReactNode, useId, useState } from "react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
-import { useThreadShell } from "../../state/entities";
+import { useDelegatedUnderParent, useThreadShell } from "../../state/entities";
 import { SidebarThreadRow, type SortableThreadRow } from "./SidebarThreadRow";
 import {
   subagentAncestorKeys,
@@ -36,6 +36,7 @@ export function useSidebarSubthreads(input: {
   readonly routeRowThreadKey: string | null;
 }) {
   const { threads, routeThreadKey, routeRowThreadKey } = input;
+  const delegatedUnderParent = useDelegatedUnderParent();
   const [stored, setStored] = useLocalStorage(
     EXPANDED_SUBTHREADS_KEY,
     NO_EXPANDED_SUBTHREADS,
@@ -52,7 +53,10 @@ export function useSidebarSubthreads(input: {
   ) {
     setReveal({
       route: routeThreadKey,
-      keys: routeThreadKey === null ? [] : subagentAncestorKeys(routeThreadKey, threads),
+      keys:
+        routeThreadKey === null
+          ? []
+          : subagentAncestorKeys(routeThreadKey, threads, delegatedUnderParent),
     });
   }
   const isExpanded = (key: string) => stored.includes(key) || reveal.keys.includes(key);
@@ -67,7 +71,7 @@ export function useSidebarSubthreads(input: {
       setStored((keys) => [...keys, key].slice(-MAX_EXPANDED_SUBTHREADS));
     }
   };
-  const childrenByParent = subagentChildrenByParent(threads);
+  const childrenByParent = subagentChildrenByParent(threads, delegatedUnderParent);
   const visibleKeysUnder = (key: string) =>
     visibleSubthreads(key, childrenByParent, isExpanded).map((row) => row.key);
   const routeRowShown =
@@ -92,7 +96,8 @@ export function useSidebarSubthreads(input: {
 
 /**
  * A subagent row: it reads its live shell like a sidebar row, but is never dragged or dropped on.
- * It always lists under its parent, so it offers no pin, snooze or settle.
+ * It always lists under its parent, so it offers no pin, snooze or settle. A task a linked
+ * environment runs names that machine.
  */
 export const NestedThreadRow = memo(function NestedThreadRow(
   props: ComponentProps<typeof SortableThreadRow>,
@@ -113,6 +118,7 @@ export const NestedThreadRow = memo(function NestedThreadRow(
       settlementSupported={false}
       snoozeSupported={false}
       pinningSupported={false}
+      showsMachine={rowProps.thread.delegatedFrom != null}
       thread={liveThread ?? rowProps.thread}
     />
   );
