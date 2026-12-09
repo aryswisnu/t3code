@@ -310,6 +310,7 @@ import {
   usePromotingDraftThreadKeys,
 } from "../composerDraftStore";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
+import { openInSplitPane, useSplitPaneThreadKeys } from "../splitViewStore";
 import {
   SidebarSearchResultRow,
   SortableThreadRow,
@@ -1114,6 +1115,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const acknowledgeWoke = useAcknowledgeThreadWoke();
   // A Settings or Usage modal keeps the thread behind it current.
   const routeTarget = useShownThreadRouteTarget().shownTarget;
+  const splitPaneThreadKeys = useSplitPaneThreadKeys();
   // Read matches, not location, so this agrees with the params routeTarget reads.
   const routeUtilityPathname = useMatches({
     select: (matches) =>
@@ -1827,6 +1829,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     // macOS keeps counting quick clicks across rows, so only the open row's trailing click is a double-click.
     if (isTrailingDoubleClick(event.detail) && routeThreadKey === threadKey) {
+      return;
+    }
+    if (event.altKey && routeTarget !== null) {
+      event.preventDefault();
+      openInSplitPane({ kind: "server", threadRef }, routeTarget);
       return;
     }
     navigateToThread(threadRef);
@@ -4105,7 +4112,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : null
                           }
                           wokeAt={threadWokeAt(thread, { now: snoozeNow })}
-                          isActive={subthreads.activeRowKey === threadKey}
+                          isActive={
+                            subthreads.activeRowKey === threadKey ||
+                            splitPaneThreadKeys.includes(threadKey)
+                          }
                           revealRef={
                             subthreads.activeRowKey === threadKey ? revealActiveRow : undefined
                           }
