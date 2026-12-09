@@ -56,8 +56,8 @@ Core wire invariants:
   ingestion, and clients subscribe only while a command row is expanded. Never route output deltas
   through `turn_item.updated`—a busy command would flood the event store and stall every thread.
 - **Incremental shell sync.** Initial shells send active navigation rows only (omitting archived
-  rows, idle subagents, and older settled threads), and resumes send deltas rather than full
-  snapshots.
+  rows and older settled threads), and resumes send deltas rather than full snapshots. Clients keep
+  idle subagent shells, which the web sidebar nests under their parents.
 
 ## Server process metrics
 
