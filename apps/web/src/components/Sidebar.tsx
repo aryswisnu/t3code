@@ -317,6 +317,11 @@ import {
   type SidebarSweepAction,
 } from "./sidebar/SidebarThreadRow";
 import {
+  NestedThreadRow,
+  SidebarSubthreads,
+  useSidebarSubthreads,
+} from "./sidebar/SidebarSubthreads";
+import {
   draftTerminalLabel,
   SidebarDraftBlock,
   useDraftTerminalLabels,
@@ -1247,6 +1252,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeThreadRef === null
       ? null
       : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
+  const subthreads = useSidebarSubthreads({ threads, routeThreadKey, routeRowThreadKey });
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
@@ -1642,9 +1648,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Search hides them, so they drop out while it is open.
   const listedDraftIds = isSearchingThreads ? EMPTY_DRAFT_IDS : draftIds;
   const draftIdByRowKey = new Map<string, DraftId>(listedDraftIds.map((id) => [`draft:${id}`, id]));
-  const orderedRowKeys = [...draftIdByRowKey.keys(), ...orderedThreadKeys];
+  const orderedRowKeys = [
+    ...draftIdByRowKey.keys(),
+    ...subthreads.withSubthreadKeys(orderedThreadKeys),
+  ];
   const routeDraftRowKey = `draft:${routeDraftIdForRows}`;
-  const routeRowKey = draftIdByRowKey.has(routeDraftRowKey) ? routeDraftRowKey : routeRowThreadKey;
+  const routeRowKey = draftIdByRowKey.has(routeDraftRowKey)
+    ? routeDraftRowKey
+    : subthreads.activeRowKey;
 
   const jumpLabelByKey = (() => {
     const mapping = new Map<string, string>();
@@ -3464,7 +3475,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const navigateToRowKey = (targetRowKey: string | null) => {
         if (!targetRowKey) return false;
         const targetDraftId = draftIdByRowKey.get(targetRowKey);
-        const targetThread = threadByKey.get(targetRowKey);
+        const targetThread =
+          threadByKey.get(targetRowKey) ?? subthreads.subthreadByKey.get(targetRowKey);
         if (targetDraftId === undefined && !targetThread) return false;
         event.preventDefault();
         event.stopPropagation();
@@ -3508,6 +3520,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     orderedRowKeys,
     routeRowKey,
     routeThreadRef,
+    subthreads.subthreadByKey,
     threadByKey,
   ]);
 
@@ -4008,6 +4021,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       section: SidebarSection,
                       // The tree row of the project folder this row sits in.
                       folderRow?: string,
+                      // The row of the parent this subagent row nests under.
+                      subthreadParent?: string,
                     ) => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
@@ -4015,6 +4030,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
                       const outline = outlines.get(threadKey);
+                      const RowComponent =
+                        subthreadParent === undefined ? MemoSortableThreadRow : NestedThreadRow;
                       const rowVariant = outline
                         ? "outline"
                         : folderRow
@@ -4025,7 +4042,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             ? "card"
                             : "slim";
                       return (
-                        <MemoSortableThreadRow
+                        <RowComponent
                           key={threadKey}
                           sortableId={threadKey}
                           contextDrag={isContextDrag}
@@ -4048,6 +4065,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           activeGroup={outline?.active}
                           layout={outline?.differences.layout ?? rowLayout}
                           navigationParent={
+                            subthreadParent ??
                             outline?.id ??
                             folderRow ??
                             (section === "working" || section === "snoozed" || section === "settled"
@@ -4087,8 +4105,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : null
                           }
                           wokeAt={threadWokeAt(thread, { now: snoozeNow })}
-                          isActive={routeRowThreadKey === threadKey}
-                          revealRef={routeRowThreadKey === threadKey ? revealActiveRow : undefined}
+                          isActive={subthreads.activeRowKey === threadKey}
+                          revealRef={
+                            subthreads.activeRowKey === threadKey ? revealActiveRow : undefined
+                          }
                           isRouteThread={routeThreadKey === threadKey}
                           readOpensPullRequestsInRightPanel={readOpensPullRequestsInRightPanel}
                           jumpLabel={showJumpHints ? (jumpLabelByKey.get(threadKey) ?? null) : null}
@@ -4131,6 +4151,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onFileDropThreads={handleThreadFileDrop}
                         />
                       );
+                    };
+                    const renderThreadRowWithSubthreads = (
+                      thread: EnvironmentThreadShell,
+                      section: SidebarSection,
+                      folderRow?: string,
+                    ) => {
+                      const threadKey = scopedThreadKey(
+                        scopeThreadRef(thread.environmentId, thread.id),
+                      );
+                      return [
+                        renderThreadRow(thread, section, folderRow),
+                        <SidebarSubthreads
+                          key={`subthreads:${threadKey}`}
+                          parentKey={threadKey}
+                          childrenByParent={subthreads.childrenByParent}
+                          isExpanded={subthreads.isExpanded}
+                          onToggle={subthreads.toggle}
+                          renderRow={(child, parentKey) =>
+                            renderThreadRow(child, section, folderRow, parentKey)
+                          }
+                        />,
+                      ];
                     };
                     const from =
                       isContextDrag || draggedOutline ? null : (dragState?.activeSection ?? null);
@@ -4239,7 +4281,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         // Folders draw active rows in their own place below.
                         if (projectFolders !== null && item.section === "active") continue;
                         if (!item.hidden)
-                          items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
+                          items.push(
+                            ...renderThreadRowWithSubthreads(
+                              threadByKey.get(item.key)!,
+                              item.section,
+                            ),
+                          );
                         continue;
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {
@@ -4258,7 +4305,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             />,
                           );
                           for (const thread of folder.threads) {
-                            items.push(renderThreadRow(thread, "active", folderRow));
+                            items.push(
+                              ...renderThreadRowWithSubthreads(thread, "active", folderRow),
+                            );
                           }
                           if (showMore || folder.canShowLess) {
                             items.push(

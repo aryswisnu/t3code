@@ -1077,3 +1077,108 @@ describe("sidebar thread card layout", () => {
     expect(withoutBadgeRow.querySelector('[role="img"][aria-label*="subagent"]')).toBeNull();
   });
 });
+
+describe("sidebar subagent children", () => {
+  const SUBTHREADS_KEY = "t3code:sidebar:expanded-subthreads";
+
+  function familyShells(projectId: ProjectId) {
+    const parent = threadShell(projectId, 0);
+    const child = makeThreadFixture({
+      environmentId: EnvironmentId.make("local"),
+      id: ThreadId.make("thread-child"),
+      projectId,
+      title: "Subagent child",
+      lineage: {
+        rootThreadId: parent.id,
+        parentThreadId: parent.id,
+        relationshipToParent: "subagent",
+      },
+    });
+    return { parent, child, threads: [parent, child, threadShell(projectId, 1)] };
+  }
+
+  function mockSidebar(threads: EnvironmentThreadShell[], routeThreadRef: ScopedThreadRef | null) {
+    const activeProject = project("active");
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(
+      routeThreadRef === null ? null : { kind: "server", threadRef: routeThreadRef },
+    );
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: {
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+      },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef,
+    });
+  }
+
+  const sidebar = (
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>
+  );
+
+  it("nests a subagent under its parent behind a toggle that remembers the choice", async () => {
+    localStorage.removeItem(SUBTHREADS_KEY);
+    const { parent, child, threads } = familyShells(project("active").id);
+    mockSidebar(threads, null);
+    const parentKey = scopedThreadKey(scopeThreadRef(parent.environmentId, parent.id));
+    const childRow = (root: HTMLElement) =>
+      root.querySelector<HTMLElement>(`[data-thread-item$="${child.id}"] [data-sidebar-row]`);
+
+    {
+      await using screen = await render(sidebar);
+      const toggle = screen.getByRole("button", { name: "1 subagent" });
+      // Collapsed by default: the child is listed nowhere until its parent opens.
+      await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(childRow(screen.container)).toBeNull();
+
+      await userEvent.click(toggle);
+      await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+      const row = childRow(screen.container);
+      expect(row?.dataset.sidebarParent).toBe(parentKey);
+      // The child sits inside the list the toggle controls, so it reads as nested.
+      const list = document.getElementById(toggle.element().getAttribute("aria-controls")!);
+      expect(list?.contains(row!)).toBe(true);
+    }
+
+    {
+      // A fresh mount keeps the expanded parent.
+      await using screen = await render(sidebar);
+      const toggle = screen.getByRole("button", { name: "1 subagent" });
+      await expect.element(toggle).toHaveAttribute("aria-expanded", "true");
+      expect(childRow(screen.container)).not.toBeNull();
+
+      await userEvent.click(toggle);
+      await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(childRow(screen.container)).toBeNull();
+    }
+    localStorage.removeItem(SUBTHREADS_KEY);
+  });
+
+  it("opens a collapsed parent for its open subagent and highlights the subagent row", async () => {
+    localStorage.removeItem(SUBTHREADS_KEY);
+    const { parent, child, threads } = familyShells(project("active").id);
+    mockSidebar(threads, scopeThreadRef(child.environmentId, child.id));
+
+    await using screen = await render(sidebar, { router: "/local/thread-child" });
+    const childRow = () =>
+      screen.container.querySelector<HTMLElement>(
+        `[data-thread-item$="${child.id}"] [data-sidebar-row]`,
+      );
+    await expect.poll(childRow).not.toBeNull();
+    expect(childRow()?.getAttribute("aria-current")).toBe("page");
+    const parentRow = screen.container.querySelector<HTMLElement>(
+      `[data-thread-item$="${parent.id}"] [data-sidebar-row]`,
+    );
+    expect(parentRow?.getAttribute("aria-current")).toBeNull();
+    // The reveal is for this view only; nothing is saved.
+    expect(localStorage.getItem(SUBTHREADS_KEY)).toBeNull();
+  });
+});
