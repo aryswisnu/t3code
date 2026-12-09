@@ -182,13 +182,13 @@ function shellIdentity(
   environment: Pick<ExecutionEnvironmentDescriptor, "serverVersion" | "databaseMigration">,
   flags: { readonly shellThreadFamilies?: boolean; readonly shellOlderSettled?: boolean },
 ): ShellOriginIdentity {
-  const omitIdleSubagents = flags.shellThreadFamilies === true;
   return {
     serverVersion: environment.serverVersion,
     // Migrations rewrite projections without events, so a migrated server reloads.
     databaseMigration: environment.databaseMigration ?? null,
-    omitIdleSubagents,
-    omitOlderSettled: flags.shellOlderSettled === true && omitIdleSubagents,
+    // The sidebar nests finished subagents under their parents, so it needs every subagent shell.
+    omitIdleSubagents: false,
+    omitOlderSettled: flags.shellOlderSettled === true && flags.shellThreadFamilies === true,
   };
 }
 

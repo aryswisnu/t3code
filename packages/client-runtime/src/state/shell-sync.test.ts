@@ -514,14 +514,13 @@ describe("environment shell synchronization", () => {
       const stateWhere = (predicate: (state: EnvironmentShellState) => boolean) =>
         SubscriptionRef.changes(shellState).pipe(Stream.filter(predicate), Stream.runHead);
 
-      // Both transports must omit, or omitted children would come back through the socket.
-      expect(yield* Queue.take(subscribeInputs)).toMatchObject({
-        afterSequence: 1,
-        omitIdleSubagents: true,
-        omitOlderSettled: true,
-      });
+      // Both transports must agree, or omitted threads would come back through the socket.
+      // Idle subagents are kept: the sidebar nests them under their parents.
+      const opening = yield* Queue.take(subscribeInputs);
+      expect(opening).toMatchObject({ afterSequence: 1, omitOlderSettled: true });
+      expect(opening).not.toHaveProperty("omitIdleSubagents");
       expect(yield* Ref.get(loadOptions)).toEqual([
-        { omitIdleSubagents: true, omitOlderSettled: true },
+        { omitIdleSubagents: false, omitOlderSettled: true },
       ]);
       const loaded = Option.getOrThrow(yield* stateWhere((state) => state.generation > 0));
       expect(loaded.removedAt.size).toBe(0);
@@ -556,7 +555,6 @@ describe("environment shell synchronization", () => {
       yield* SubscriptionRef.set(activeSession, Option.some({ ...familySession }));
       expect(yield* Queue.take(subscribeInputs)).toMatchObject({
         afterSequence: 5,
-        omitIdleSubagents: true,
         omitOlderSettled: true,
       });
       expect(yield* Ref.get(loadOptions)).toHaveLength(1);
@@ -604,7 +602,9 @@ describe("environment shell cold start", () => {
     shellOlderSettled: true,
     environment: { serverVersion: "1.0.0" },
   };
-  const FAMILY_FLAGS = { omitIdleSubagents: true, omitOlderSettled: true };
+  const FAMILY_FLAGS = { omitIdleSubagents: false, omitOlderSettled: true };
+  // The socket input names only the omissions it asks for.
+  const FAMILY_SUBSCRIBE_FLAGS = { omitOlderSettled: true };
   const SHELL_WIRE_FLAGS = {
     compactShell: true,
     compactIds: true,
@@ -969,7 +969,7 @@ describe("environment shell cold start", () => {
       yield* TestClock.adjust("30 millis");
       const first = yield* Queue.take(h.subscriptions);
       expect(first.input).toEqual({
-        ...FAMILY_FLAGS,
+        ...FAMILY_SUBSCRIBE_FLAGS,
         ...SHELL_WIRE_FLAGS,
         requestCompletionMarker: true,
       });
@@ -1188,7 +1188,7 @@ describe("environment shell cold start", () => {
         const wrong = yield* makeOpeningHarness(Deferred.await(wrongConfig) as never);
         const wrongSub = yield* Queue.take(wrong.subscriptions);
         expect(wrongSub.input).toEqual({
-          ...FAMILY_FLAGS,
+          ...FAMILY_SUBSCRIBE_FLAGS,
           ...SHELL_WIRE_FLAGS,
           requestCompletionMarker: true,
         });
@@ -1247,7 +1247,7 @@ describe("environment shell cold start", () => {
         const lateMismatch = yield* makeOpeningHarness(Deferred.await(lateMismatchConfig) as never);
         const firstSub = yield* Queue.take(lateMismatch.subscriptions);
         expect(firstSub.input).toEqual({
-          ...FAMILY_FLAGS,
+          ...FAMILY_SUBSCRIBE_FLAGS,
           ...SHELL_WIRE_FLAGS,
           requestCompletionMarker: true,
         });
