@@ -102,8 +102,12 @@ const recordTwentyEvents = Effect.gen(function* () {
 const analyticsLayerWith = (
   client: HttpClient.HttpClient,
   policy?: ManagedPolicyDocument,
-  telemetryEnv: { readonly T3CODE_TELEMETRY_ENABLED?: boolean } = {
+  telemetryEnv: {
+    readonly T3CODE_TELEMETRY_ENABLED?: boolean;
+    readonly T3CODE_TELEMETRY_HOST?: string;
+  } = {
     T3CODE_TELEMETRY_ENABLED: true,
+    T3CODE_TELEMETRY_HOST: "http://localhost",
   },
 ) =>
   AnalyticsService.layer.pipe(
@@ -115,7 +119,6 @@ const analyticsLayerWith = (
         ConfigProvider.fromUnknown({
           ...telemetryEnv,
           T3CODE_TELEMETRY_KEY: "phc_test_key",
-          T3CODE_TELEMETRY_HOST: "http://localhost",
         }),
       ),
     ),
@@ -193,6 +196,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         batches.flat().map((event) => event.event),
         ["test.allowed"],
       );
+    }),
+  );
+
+  it.effect("sends nothing unless both an opt-in and an ingest host are configured", () =>
+    Effect.gen(function* () {
+      const send = (telemetryEnv: Parameters<typeof analyticsLayerWith>[2]) =>
+        sendFor(
+          0,
+          respondWithStatus(204),
+          Effect.gen(function* () {
+            const analytics = yield* AnalyticsService.AnalyticsService;
+            yield* analytics.record("test.default");
+            yield* analytics.flush;
+          }),
+          undefined,
+          telemetryEnv,
+        ).pipe(Effect.provideService(HostProcess.Environment, {}));
+      assert.deepEqual(yield* send({}), []);
+      assert.deepEqual(yield* send({ T3CODE_TELEMETRY_HOST: "http://localhost" }), []);
+      assert.deepEqual(yield* send({ T3CODE_TELEMETRY_ENABLED: true }), []);
+      const enabled = yield* send({
+        T3CODE_TELEMETRY_ENABLED: true,
+        T3CODE_TELEMETRY_HOST: "http://localhost",
+      });
+      assert.equal(enabled.length, 1);
     }),
   );
 

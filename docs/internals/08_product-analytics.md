@@ -47,8 +47,8 @@ count as product use.
 - Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) attaches a
   UUID per event, backs off on failure, and drops batches after bounded retries so a stuck batch
   cannot loop forever.
-- Dev-runner servers and servers on CI runners disable telemetry (and relay tracing) by default so
-  they do not inflate install counts. CI detection is `isCiEnvironment` in
-  [`otelEnvironment.ts`](../../packages/shared/src/otelEnvironment.ts). An explicit
-  `T3CODE_TELEMETRY_ENABLED=true` overrides both defaults; a managed policy that denies telemetry
-  overrides everything.
+- Product analytics are off by default and have no default ingest host: events are sent only when
+  `T3CODE_TELEMETRY_ENABLED=true` and `T3CODE_TELEMETRY_HOST` are both set. Relay tracing stays on
+  by default except on dev-runner servers and CI runners (`isCiEnvironment` in
+  [`otelEnvironment.ts`](../../packages/shared/src/otelEnvironment.ts)). A managed policy that
+  denies telemetry overrides everything.
