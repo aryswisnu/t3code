@@ -817,4 +817,53 @@ it("a delegated thread names its source by the environment's current name in bot
   await expect
     .element(page.getByText(/^From /), { timeout: 5_000 })
     .toHaveTextContent("From Render scenarios");
+  // The source is not loaded here, so its crumb carries the title recorded at delegation.
+  await expect
+    .element(
+      page
+        .getByRole("navigation", { name: "Thread breadcrumb" })
+        .getByRole("link", { name: "Open parent thread: Parent" }),
+    )
+    .toHaveAttribute("href", `/${ENVIRONMENT_ID}/parent`);
+});
+
+it("a nested subagent's breadcrumb links every ancestor and collapses the middle into a menu", async () => {
+  const root = threadWithHistory("thread-root", 1);
+  const outer = { ...threadWithHistory("thread-outer", 1), providerSubagentOf: root.id };
+  const inner = { ...threadWithHistory("thread-inner", 1), providerSubagentOf: outer.id };
+  const leaf = { ...threadWithHistory("thread-leaf", 1), providerSubagentOf: inner.id };
+  using _environment = installFakeEnvironment([root, outer, inner, leaf]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await page.viewport(1400, 900);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${leaf.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  const breadcrumb = page.getByRole("navigation", { name: "Thread breadcrumb" });
+  const crumb = (title: string) =>
+    breadcrumb.getByRole("link", { name: `Open parent thread: ${title}` });
+
+  await expect.element(crumb("Thread thread-root")).toBeVisible();
+  await expect
+    .element(crumb("Thread thread-inner"))
+    .toHaveAttribute("href", `/${ENVIRONMENT_ID}/${inner.id}`);
+  await expect.element(crumb("Thread thread-outer")).not.toBeInTheDocument();
+
+  await breadcrumb.getByRole("button", { name: "Show hidden parent threads" }).click();
+  await page.getByRole("menuitem", { name: "Thread thread-outer" }).click();
+  await vi.waitFor(() =>
+    expect(router.history.location.pathname).toBe(`/${ENVIRONMENT_ID}/${outer.id}`),
+  );
+
+  await crumb("Thread thread-root").click();
+  await vi.waitFor(() =>
+    expect(router.history.location.pathname).toBe(`/${ENVIRONMENT_ID}/${root.id}`),
+  );
 });

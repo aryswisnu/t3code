@@ -33,8 +33,6 @@ function header(title: string) {
         activeThreadTitle={title}
         isServerThread
         activeProject={null}
-        parentThreadLink={null}
-        onOpenThread={() => {}}
         rightPanelOpen={false}
         onNewThreadInProject={() => {}}
       />
