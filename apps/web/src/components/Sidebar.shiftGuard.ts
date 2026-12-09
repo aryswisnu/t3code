@@ -20,12 +20,17 @@ function editsText(event: KeyboardEvent) {
   return editable && event.key !== "Enter" && !event.ctrlKey && !event.metaKey && !event.altKey;
 }
 
+// A stuck row's offsetTop follows scroll, so it never slides under the pointer.
+const STICKY_ROW = "[data-sidebar-sticky]";
+
 function readTops(list: HTMLElement) {
   const tops = new Map<HTMLElement, number>();
   // Include list.offsetTop so hiding the empty state above the list keeps bottom-aligned rows invariant.
   const listTop = list.offsetTop;
   for (const child of list.children) {
-    if (child instanceof HTMLElement) tops.set(child, listTop + child.offsetTop);
+    if (child instanceof HTMLElement && !child.matches(STICKY_ROW)) {
+      tops.set(child, listTop + child.offsetTop);
+    }
   }
   return tops;
 }

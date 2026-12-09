@@ -15,6 +15,7 @@ function SortableSidebarMarker(props: {
   className?: string;
   children?: ReactNode;
   revealOverflow?: boolean;
+  sticky?: boolean | undefined;
   "data-testid"?: string;
 }) {
   const { node, setNodeRef, transform, transition } = useSortable({
@@ -32,8 +33,10 @@ function SortableSidebarMarker(props: {
     <li
       ref={setNodeRef}
       data-thread-selection-safe
+      // A stuck row's offsetTop follows scroll, so position trackers must skip it.
+      data-sidebar-sticky={props.sticky ? "" : undefined}
       data-testid={props["data-testid"]}
-      className={cn("list-none", props.className)}
+      className={cn("list-none", props.className, props.sticky && "sticky z-10 bg-sidebar")}
       style={{
         transform: CSS.Translate.toString(transform),
         transition: props.marker.endsWith("-placeholder") ? "none" : transition,
@@ -116,6 +119,7 @@ export function SidebarSectionHeader(props: {
   /** A muted trailing count. */
   count: number;
   className?: string;
+  sticky?: boolean | undefined;
   dragging?: boolean;
   isDropTarget?: boolean;
   toggle: { expanded: boolean; onToggle: () => void };
@@ -130,6 +134,7 @@ export function SidebarSectionHeader(props: {
     <SortableSidebarMarker
       marker={props.marker}
       data-testid={`sidebar-${props.marker}`}
+      sticky={props.sticky}
       className={cn("relative mx-0.5 h-8", props.className)}
     >
       <CollapsibleSectionHeader

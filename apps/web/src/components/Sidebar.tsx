@@ -4400,7 +4400,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="working-shelf-header"
                               marker="working-header"
-                              className="sticky top-0 z-10 mt-auto bg-sidebar"
+                              sticky
+                              className="top-0 mt-auto"
                               label={gt({ context: "sidebar section" })`Working`}
                               count={workingThreads.length}
                               toggle={{
@@ -4430,8 +4431,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="settled-shelf-header"
                               marker="settled-header"
+                              sticky
                               className={cn(
-                                "sticky top-0 z-10 bg-sidebar",
+                                // Stacks under the stuck Working header (h-8) instead of covering it.
+                                workingThreads.length > 0 ? "top-8" : "top-0",
                                 workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
                               )}
                               label={gt({ context: "sidebar section" })`Settled`}

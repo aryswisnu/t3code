@@ -1233,7 +1233,7 @@ describe("sidebar subagent children", () => {
 });
 
 describe("sidebar sticky section headers", () => {
-  it("keeps the Working, then the Settled, header at the top of the scrolled list", async () => {
+  it("stacks the stuck Settled header under the stuck Working header", async () => {
     using stack = new DisposableStack();
     // The real stylesheet: sticky positioning and the scroll viewport need actual layout.
     const style = document.createElement("style");
@@ -1305,17 +1305,24 @@ describe("sidebar sticky section headers", () => {
     await expect.poll(() => Math.abs(offsetFromTop("working-header"))).toBeLessThanOrEqual(1);
 
     scrollPast("settled-header");
-    await expect.poll(() => Math.abs(offsetFromTop("settled-header"))).toBeLessThanOrEqual(1);
-    // The Settled header paints over the Working one it replaces.
+    const workingHeight = header("working-header").offsetHeight;
+    await expect
+      .poll(() => Math.abs(offsetFromTop("settled-header") - workingHeight))
+      .toBeLessThanOrEqual(1);
+    expect(Math.abs(offsetFromTop("working-header"))).toBeLessThanOrEqual(1);
+    // Neither stuck header covers the other.
     const viewportBox = viewport.getBoundingClientRect();
-    const topHit = document.elementFromPoint(
-      viewportBox.left + viewportBox.width / 2,
-      viewportBox.top + 16,
-    );
-    expect(header("settled-header").contains(topHit)).toBe(true);
+    const hitAt = (top: number) =>
+      document.elementFromPoint(viewportBox.left + viewportBox.width / 2, viewportBox.top + top);
+    expect(header("working-header").contains(hitAt(workingHeight / 2))).toBe(true);
+    expect(header("settled-header").contains(hitAt(workingHeight * 1.5))).toBe(true);
 
-    // A click on the stuck header still toggles its shelf.
-    await act(() => (topHit as HTMLElement).click());
+    // Real presses on both stuck headers still toggle their shelves.
+    await userEvent.click(screen.getByTestId("sidebar-working-shelf-toggle"));
+    await expect
+      .element(screen.getByTestId("sidebar-working-shelf-toggle"))
+      .toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(screen.getByTestId("sidebar-settled-shelf-toggle"));
     await expect
       .element(screen.getByTestId("sidebar-settled-shelf-toggle"))
       .toHaveAttribute("aria-expanded", "false");

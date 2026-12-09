@@ -84,4 +84,22 @@ describe("sidebar shift guard", () => {
     await userEvent.click(list.button("B"));
     expect(list.pressed).toEqual(["A", "B"]);
   });
+
+  it("keeps a stuck sticky header clickable after the list scrolls", async () => {
+    await using screen = await render(null);
+    const viewport = document.createElement("div");
+    viewport.style.cssText = "height: 120px; overflow-y: auto";
+    screen.container.append(viewport);
+    using list = mountList(viewport, ["A", "H", "B", "C", "D", "E", "F", "G", "I", "J"]);
+    using _clock = manualClock();
+    const header = list.button("H").parentElement!;
+    header.style.cssText += "; position: sticky; top: 0; z-index: 1; background: white";
+    header.dataset.sidebarSticky = "";
+    list.guard.update();
+
+    viewport.scrollTop = 200;
+    list.guard.update();
+    await userEvent.click(list.button("H"));
+    expect(list.pressed).toEqual(["H"]);
+  });
 });

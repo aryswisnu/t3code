@@ -3,6 +3,8 @@ const rowTravel = (height: number) => Math.min(height, 40);
 // Fades clone removed rows and animate clones and entries; intervening layout reads force reflows.
 const MAX_FADED_ROWS_PER_UPDATE = 40;
 
+const STICKY_ROW = "[data-sidebar-sticky]";
+
 type RowPosition = { top: number; left: number; width: number; height: number };
 
 function progress(animation: Animation) {
@@ -206,6 +208,8 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
       if (!shouldAnimate) clearFades();
       else {
         for (const [node, position] of next) {
+          // A stuck header's offsetTop follows scroll; sliding it would fight the stick.
+          if (node.matches(STICKY_ROW)) continue;
           const previousTop = positions!.get(node)?.top;
           if (previousTop === undefined || previousTop + shift === position.top) continue;
           movedDelta.set(node, previousTop + remainingOffset(node) - position.top + shift);
@@ -261,7 +265,7 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
         if (!reducedMotion?.matches) {
           for (const [node, position] of next) {
             const top = released.tops.get(node);
-            if (top !== undefined) move(node, top - position.top);
+            if (top !== undefined && !node.matches(STICKY_ROW)) move(node, top - position.top);
           }
         }
         released = null;
