@@ -1182,3 +1182,93 @@ describe("sidebar subagent children", () => {
     expect(localStorage.getItem(SUBTHREADS_KEY)).toBeNull();
   });
 });
+
+describe("sidebar sticky section headers", () => {
+  it("keeps the Working, then the Settled, header at the top of the scrolled list", async () => {
+    using stack = new DisposableStack();
+    // The real stylesheet: sticky positioning and the scroll viewport need actual layout.
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const activeProject = project("active");
+    const shell = (id: string, overrides: Partial<EnvironmentThreadShell>) =>
+      makeThreadFixture({
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+        id: ThreadId.make(id),
+        title: id,
+        ...overrides,
+      });
+    const threads = [
+      ...Array.from({ length: 12 }, (_, index) =>
+        shell(`working-${index}`, { remoteWorking: true }),
+      ),
+      ...Array.from({ length: 12 }, (_, index) =>
+        shell(`settled-${index}`, {
+          settledOverride: "settled",
+          settledAt: "2026-01-01T00:00:00.000Z",
+        }),
+      ),
+    ];
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    // Only an environment with a server config settles its threads.
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          activeProject.environmentId,
+          {
+            scratchWorkspaceRoot: null,
+            shellThreadFamilies: false,
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden" style={{ height: 240 }}>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+    for (const shelf of ["working", "settled"]) {
+      const toggle = screen.container.querySelector<HTMLElement>(
+        `[data-sidebar-row="shelf:${shelf}"]`,
+      )!;
+      if (toggle.getAttribute("aria-expanded") === "false") await act(() => toggle.click());
+    }
+    const viewport = screen.container.querySelector<HTMLElement>(
+      "[data-slot=scroll-area-viewport]",
+    )!;
+    const header = (marker: string) =>
+      screen.container.querySelector<HTMLElement>(`[data-testid="sidebar-${marker}"]`)!;
+    const offsetFromTop = (marker: string) =>
+      header(marker).getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+    // Scroll a section's header well past the top, so only sticking keeps it in view.
+    const scrollPast = (marker: string) => {
+      viewport.scrollTop += offsetFromTop(marker) + 80;
+    };
+
+    scrollPast("working-header");
+    await expect.poll(() => Math.abs(offsetFromTop("working-header"))).toBeLessThanOrEqual(1);
+
+    scrollPast("settled-header");
+    await expect.poll(() => Math.abs(offsetFromTop("settled-header"))).toBeLessThanOrEqual(1);
+    // The Settled header paints over the Working one it replaces.
+    const viewportBox = viewport.getBoundingClientRect();
+    const topHit = document.elementFromPoint(
+      viewportBox.left + viewportBox.width / 2,
+      viewportBox.top + 16,
+    );
+    expect(header("settled-header").contains(topHit)).toBe(true);
+
+    // A click on the stuck header still toggles its shelf.
+    await act(() => (topHit as HTMLElement).click());
+    await expect
+      .element(screen.getByTestId("sidebar-settled-shelf-toggle"))
+      .toHaveAttribute("aria-expanded", "false");
+  });
+});
