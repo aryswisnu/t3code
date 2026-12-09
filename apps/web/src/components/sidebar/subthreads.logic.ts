@@ -1,34 +1,56 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { threadKey as threadEntityKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 
 type SubthreadShell = Pick<
   EnvironmentThreadShell,
   "environmentId" | "id" | "lineage" | "archivedAt" | "createdAt"
->;
+> & { readonly delegatedFrom?: EnvironmentThreadShell["delegatedFrom"] | undefined };
+
+const NO_KEYS: ReadonlySet<string> = new Set();
 
 const keyOf = (thread: Pick<SubthreadShell, "environmentId" | "id">) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
 /**
- * Subagent children by their parent's thread key, oldest first. Side chats and workflow steps
- * open inside their parent's view, so they are left out.
+ * The key of the thread a row nests under: a subagent's parent, or the thread in a linked
+ * environment that delegated a task. A task nests only where the thread lists hide it
+ * (`delegatedUnderParent`, keyed by entity thread key), so it never lists twice or drops out of reach.
+ */
+function nestingParentKey(
+  thread: SubthreadShell,
+  delegatedUnderParent: ReadonlySet<string>,
+): string | null {
+  const { lineage, delegatedFrom } = thread;
+  if (lineage.relationshipToParent === "subagent") {
+    return lineage.parentThreadId === null
+      ? null
+      : keyOf({ environmentId: thread.environmentId, id: lineage.parentThreadId });
+  }
+  return delegatedFrom != null &&
+    delegatedUnderParent.has(
+      threadEntityKey({ environmentId: thread.environmentId, threadId: thread.id }),
+    )
+    ? keyOf({ environmentId: delegatedFrom.environmentId, id: delegatedFrom.threadId })
+    : null;
+}
+
+/**
+ * Subagent children, and tasks linked environments run, by their parent's thread key, oldest
+ * first. Side chats and workflow steps open inside their parent's view, so they are left out.
  */
 export function subagentChildrenByParent<T extends SubthreadShell>(
   threads: readonly T[],
+  delegatedUnderParent: ReadonlySet<string> = NO_KEYS,
 ): ReadonlyMap<string, readonly T[]> {
   const byParent = new Map<string, T[]>();
   for (const thread of threads) {
     const { lineage } = thread;
-    if (
-      thread.archivedAt !== null ||
-      lineage.relationshipToParent !== "subagent" ||
-      lineage.parentThreadId === null ||
-      lineage.sideChat === true ||
-      lineage.workflowStep === true
-    ) {
+    if (thread.archivedAt !== null || lineage.sideChat === true || lineage.workflowStep === true) {
       continue;
     }
-    const parentKey = keyOf({ environmentId: thread.environmentId, id: lineage.parentThreadId });
+    const parentKey = nestingParentKey(thread, delegatedUnderParent);
+    if (parentKey === null) continue;
     const siblings = byParent.get(parentKey);
     if (siblings) siblings.push(thread);
     else byParent.set(parentKey, [thread]);
@@ -67,25 +89,19 @@ export function visibleSubthreads<T extends SubthreadShell>(
   return rows;
 }
 
-/** The subagent ancestors of a thread, nearest first, up to its first non-subagent ancestor. */
+/** The nesting ancestors of a thread, nearest first, up to its first listed ancestor. */
 export function subagentAncestorKeys(
   threadKey: string,
   threads: readonly SubthreadShell[],
+  delegatedUnderParent: ReadonlySet<string> = NO_KEYS,
 ): readonly string[] {
   const byKey = new Map(threads.map((thread) => [keyOf(thread), thread] as const));
   const ancestors: string[] = [];
   const seen = new Set([threadKey]);
   let thread = byKey.get(threadKey);
-  while (
-    thread !== undefined &&
-    thread.lineage.relationshipToParent === "subagent" &&
-    thread.lineage.parentThreadId !== null
-  ) {
-    const parentKey = keyOf({
-      environmentId: thread.environmentId,
-      id: thread.lineage.parentThreadId,
-    });
-    if (seen.has(parentKey)) break;
+  while (thread !== undefined) {
+    const parentKey = nestingParentKey(thread, delegatedUnderParent);
+    if (parentKey === null || seen.has(parentKey)) break;
     seen.add(parentKey);
     ancestors.push(parentKey);
     thread = byKey.get(parentKey);

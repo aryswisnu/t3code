@@ -12,6 +12,7 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import * as shelfHooks from "../state/olderSettledShelf";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -44,6 +45,7 @@ import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
+  useDelegatedUnderParent,
   useProjects,
   useQuietThreadShells,
   useServerConfigs,
@@ -1180,6 +1182,53 @@ describe("sidebar subagent children", () => {
     expect(parentRow?.getAttribute("aria-current")).toBeNull();
     // The reveal is for this view only; nothing is saved.
     expect(localStorage.getItem(SUBTHREADS_KEY)).toBeNull();
+  });
+
+  it("nests a task another environment runs for its orchestrator, labelled with that machine", async () => {
+    using stack = new DisposableStack();
+    localStorage.removeItem(SUBTHREADS_KEY);
+    stack.defer(() => localStorage.removeItem(SUBTHREADS_KEY));
+    const { parent, threads } = familyShells(project("active").id);
+    const miniId = EnvironmentId.make("mini");
+    const task = makeThreadFixture({
+      environmentId: miniId,
+      id: ThreadId.make("thread-task"),
+      projectId: ProjectId.make("mini-project"),
+      title: "Delegated task",
+      delegatedFrom: { environmentId: parent.environmentId, threadId: parent.id, title: "Plan" },
+    });
+    vi.mocked(useEnvironmentIdentities).mockReturnValue([
+      { environmentId: parent.environmentId, label: "This Mac" },
+      { environmentId: miniId, label: "Mac mini" },
+    ]);
+    stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+    vi.mocked(useDelegatedUnderParent).mockReturnValue(
+      new Set([threadKey({ environmentId: miniId, threadId: task.id })]),
+    );
+    stack.defer(() => vi.mocked(useDelegatedUnderParent).mockRestore());
+    mockSidebar([...threads, task], null);
+
+    await using screen = await render(sidebar);
+    const taskRows = () =>
+      screen.container.querySelectorAll<HTMLElement>(
+        `[data-thread-item$="${task.id}"] [data-sidebar-row]`,
+      );
+    // The local subagent and the delegated task count together.
+    const toggle = screen.getByRole("button", { name: "2 subagents" });
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(taskRows()).toHaveLength(0);
+
+    await userEvent.click(toggle);
+    await expect.poll(() => taskRows().length).toBe(1);
+    const row = taskRows()[0]!;
+    const list = document.getElementById(toggle.element().getAttribute("aria-controls")!);
+    expect(list?.contains(row)).toBe(true);
+    expect(row.textContent).toContain("Mac mini");
+
+    await userEvent.click(row);
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.pathname).toBe(`/${miniId}/${task.id}`),
+    );
   });
 });
 

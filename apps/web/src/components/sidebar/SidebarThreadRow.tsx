@@ -713,6 +713,8 @@ type SidebarThreadRowProps = {
   jumpLabel: string | null;
   environmentLabel: string | null;
   environmentMachine: EnvironmentMachineKind;
+  /** A slim row names its machine beside the title, whatever the layout shows. */
+  showsMachine?: boolean | undefined;
   project: EnvironmentProject | null;
   /** Projects whose icons the row tries, in order, when its own checkout has none. */
   projectIconFallbacks?: ReadonlyArray<EnvironmentProject> | undefined;
@@ -1894,6 +1896,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               </span>
             ) : multiline ? (
               titleLineItems
+            ) : null}
+            {variant === "slim" && props.showsMachine && props.environmentLabel !== null ? (
+              <span className="flex max-w-[40%] min-w-0 items-center gap-1 text-secondary-label text-xs">
+                {environmentIcon}
+                <span className="min-w-0 truncate">{props.environmentLabel}</span>
+              </span>
             ) : null}
             {pinIndicator}
             {hostPressureIcon}

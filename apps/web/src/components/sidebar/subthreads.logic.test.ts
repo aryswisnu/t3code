@@ -1,3 +1,4 @@
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -73,6 +74,47 @@ describe("visibleSubthreads", () => {
   it("stops at a lineage cycle", () => {
     const cycle = subagentChildrenByParent([shell("a", "b"), shell("b", "a")]);
     expect(ids(visibleSubthreads(key("a"), cycle, () => true))).toEqual([`${key("b")}@1`]);
+  });
+});
+
+describe("tasks delegated from another environment", () => {
+  const orchestrator = shell("orchestrator", null);
+  const delegated = (id: string, createdAt = "2026-01-01T00:00:00.000Z") => ({
+    ...shell(id, null, { createdAt }),
+    environmentId: EnvironmentId.make("mini"),
+    delegatedFrom: { environmentId, threadId: ThreadId.make("orchestrator"), title: "Plan" },
+  });
+  // Keyed like delegatedUnderParent, which is not the sidebar's row key.
+  const listedUnder = new Set(
+    ["task-a", "task-b"].map((id) =>
+      threadKey({ environmentId: EnvironmentId.make("mini"), threadId: ThreadId.make(id) }),
+    ),
+  );
+
+  it("nests a task under its orchestrator in another environment", () => {
+    const children = subagentChildrenByParent(
+      [orchestrator, delegated("task-b", "2026-01-03T00:00:00.000Z"), delegated("task-a")],
+      listedUnder,
+    );
+    expect(children.get(key("orchestrator"))?.map((thread) => thread.id)).toEqual([
+      "task-a",
+      "task-b",
+    ]);
+  });
+
+  it("leaves a task whose orchestrator the lists cannot show on its own row", () => {
+    // Not in delegatedUnderParent: the thread list keeps it, so nesting it would list it twice.
+    const children = subagentChildrenByParent([orchestrator, delegated("task-c")], listedUnder);
+    expect(children.has(key("orchestrator"))).toBe(false);
+  });
+
+  it("opens the orchestrator for its open task", () => {
+    expect(
+      subagentAncestorKeys("mini:task-a", [orchestrator, delegated("task-a")], listedUnder),
+    ).toEqual([key("orchestrator")]);
+    expect(
+      subagentAncestorKeys("mini:task-c", [orchestrator, delegated("task-c")], listedUnder),
+    ).toEqual([]);
   });
 });
 
