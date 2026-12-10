@@ -1,8 +1,9 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import * as Schema from "effect/Schema";
-import { part, plural, useGT } from "gt-react";
-import { BotIcon, ChevronDownIcon } from "lucide-react";
+import { n, part, plural, useGT } from "gt-react";
+import { BotIcon, ChevronDownIcon, CircleDashedIcon } from "lucide-react";
 import { type ComponentProps, memo, type ReactNode, useId, useState } from "react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
@@ -145,6 +146,10 @@ export function SidebarSubthreads(props: {
   );
   if (children.length === 0) return null;
   const expanded = isExpanded(parentKey);
+  const workingCount = children.filter((thread) => {
+    const status = resolveThreadListStatus(thread);
+    return status === "preparing" || status === "working";
+  }).length;
   const indent = depth <= MAX_SUBTHREAD_INDENT && "ps-5";
   return (
     <>
@@ -170,6 +175,22 @@ export function SidebarSubthreads(props: {
               other: part`${{ count: children.length }} sub sessions`,
             },
           )}`}
+          {workingCount > 0 ? (
+            <span
+              role="img"
+              aria-label={gt`${plural(
+                { count: workingCount },
+                {
+                  one: part`${n} sub session running`,
+                  other: part`${n} sub sessions running`,
+                },
+              )}`}
+              className="ms-auto inline-flex shrink-0 items-center gap-1 font-medium text-info-foreground tabular-nums"
+            >
+              <CircleDashedIcon aria-hidden className="size-3 motion-safe:animate-status-pulse" />
+              {workingCount}
+            </span>
+          ) : null}
         </button>
       </li>
       {expanded ? (
