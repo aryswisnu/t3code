@@ -9650,6 +9650,8 @@
   "9d5a3616501545db": "Thread total",
   "84d20ad64d7cd89a": "Speed is output tokens over the whole turn, including tool calls.",
   "0e8dd24255992ffc": "Turn figures update when this turn ends.",
+  "a68d5d74846411f7": "Compact context",
+  "bb131215712faa48": "Compact context",
   "10365074973908d6": "Voice input failed",
   "0c9a4cf1a81a384e": ["Downloading model ", ["percent"], "%"],
   "b40f317a248dc666": "Recording",

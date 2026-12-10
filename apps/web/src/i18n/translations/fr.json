@@ -9879,6 +9879,8 @@
   "9d5a3616501545db": "Total du fil",
   "84d20ad64d7cd89a": "La vitesse correspond aux jetons de sortie sur tout le tour, appels d’outils compris.",
   "0e8dd24255992ffc": "Les chiffres du tour se mettent à jour à la fin de ce tour.",
+  "a68d5d74846411f7": "Compacter le contexte",
+  "bb131215712faa48": "Compacter le contexte",
   "10365074973908d6": "Échec de la saisie vocale",
   "0c9a4cf1a81a384e": ["Téléchargement du modèle ", ["percent"], " %"],
   "b40f317a248dc666": "Enregistrement",

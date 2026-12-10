@@ -247,7 +247,7 @@ import {
 } from "./ComposerAttachmentStrip";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
-import { ComposerRunStats } from "./ComposerRunStats";
+import { ComposerCompactButton, ComposerRunStats } from "./ComposerRunStats";
 import type { ComposerRunStats as ComposerRunStatsValue } from "./composerRunStats.logic";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
@@ -501,6 +501,7 @@ export interface ChatComposerProps {
 
   compactThreadUnavailable: boolean;
   compactDisabled: boolean;
+  manualCompactionAvailable: boolean;
 
   resolvedTheme: "light" | "dark";
   settings: UnifiedSettings;
@@ -672,6 +673,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     projectName,
     compactThreadUnavailable,
     compactDisabled,
+    manualCompactionAvailable,
     resolvedTheme,
     settings,
     keybindings,
@@ -4646,6 +4648,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     stats={runStats}
                     compact={isComposerFooterCompact}
                     running={phase === "running"}
+                  />
+                ) : null}
+                {runStats && !dictationTakesFooter && manualCompactionAvailable ? (
+                  <ComposerCompactButton
+                    disabled={compactDisabled}
+                    onCompact={compactThreadContextStable}
                   />
                 ) : null}
                 <div

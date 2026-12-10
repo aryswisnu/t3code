@@ -9761,6 +9761,8 @@
   "9d5a3616501545db": "Tråden totalt",
   "84d20ad64d7cd89a": "Hastigheten är utdatatoken över hela turen, inklusive verktygsanrop.",
   "0e8dd24255992ffc": "Turens siffror uppdateras när den här turen slutar.",
+  "a68d5d74846411f7": "Komprimera kontext",
+  "bb131215712faa48": "Komprimera kontext",
   "10365074973908d6": "Röstinmatningen misslyckades",
   "0c9a4cf1a81a384e": ["Laddar ned modell ", ["percent"], " %"],
   "b40f317a248dc666": "Spelar in",

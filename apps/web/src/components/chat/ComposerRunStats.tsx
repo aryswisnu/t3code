@@ -1,10 +1,13 @@
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
-import { useGT, useLocale, useMessages } from "gt-react";
+import { T, useGT, useLocale, useMessages } from "gt-react";
+import { Minimize2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
+import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import type {
   ComposerRunStats as ComposerRunStatsValue,
@@ -213,5 +216,39 @@ export function ComposerRunStats({
         </div>
       </TooltipPopup>
     </Tooltip>
+  );
+}
+
+/** Runs the provider's own /compact, the same path as the slash command and its shortcut. */
+export function ComposerCompactButton({
+  disabled,
+  onCompact,
+}: {
+  readonly disabled: boolean;
+  readonly onCompact: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          data-chat-composer-compact-context="true"
+          disabled={disabled}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={onCompact}
+          aria-label={gt`Compact context`}
+        />
+      }
+      label={
+        <>
+          <T>Compact context</T>
+        </>
+      }
+    >
+      <Minimize2Icon aria-hidden="true" />
+    </SharedTooltipTrigger>
   );
 }
