@@ -9813,6 +9813,8 @@
   "9d5a3616501545db": "Total del hilo",
   "84d20ad64d7cd89a": "La velocidad son los tokens de salida durante todo el turno, incluidas las llamadas a herramientas.",
   "0e8dd24255992ffc": "Las cifras del turno se actualizan cuando termina este turno.",
+  "a68d5d74846411f7": "Compactar contexto",
+  "bb131215712faa48": "Compactar contexto",
   "10365074973908d6": "Falló la entrada de voz",
   "0c9a4cf1a81a384e": ["Descargando el modelo ", ["percent"], " %"],
   "b40f317a248dc666": "Grabando",

@@ -9903,6 +9903,8 @@
   "9d5a3616501545db": "Thread gesamt",
   "84d20ad64d7cd89a": "Die Geschwindigkeit sind Ausgabe-Tokens über den ganzen Turn, einschließlich Tool-Aufrufen.",
   "0e8dd24255992ffc": "Die Turn-Werte werden aktualisiert, wenn dieser Turn endet.",
+  "a68d5d74846411f7": "Kontext komprimieren",
+  "bb131215712faa48": "Kontext komprimieren",
   "10365074973908d6": "Spracheingabe fehlgeschlagen",
   "0c9a4cf1a81a384e": ["Modell wird heruntergeladen ", ["percent"], " %"],
   "b40f317a248dc666": "Aufnahme",

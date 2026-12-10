@@ -9849,6 +9849,8 @@
   "9d5a3616501545db": "Total da thread",
   "84d20ad64d7cd89a": "A velocidade são os tokens de saída ao longo de todo o turno, incluindo chamadas de ferramentas.",
   "0e8dd24255992ffc": "Os números do turno são atualizados quando este turno termina.",
+  "a68d5d74846411f7": "Compactar contexto",
+  "bb131215712faa48": "Compactar contexto",
   "10365074973908d6": "Falha na entrada de voz",
   "0c9a4cf1a81a384e": ["Baixando o modelo ", ["percent"], "%"],
   "b40f317a248dc666": "Gravando",
