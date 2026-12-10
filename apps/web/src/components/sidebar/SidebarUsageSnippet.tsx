@@ -89,12 +89,24 @@ export function SidebarUsageSnippetView({
 }) {
   const accounts = sidebarUsageAccounts(presentations, now);
   if (accounts.length === 0) return null;
+  const labels = accounts[0]!.windows.map((window) => window.label);
   return (
     <button
       type="button"
       onClick={onOpen}
-      className="group/usage flex w-full flex-col divide-y divide-sidebar-border/70 rounded-xl border border-sidebar-border/70 bg-sidebar-control-surface text-start outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none"
+      className="group/usage grid w-full grid-cols-[minmax(0,1fr)_auto_auto] gap-x-2.5 rounded-lg border border-sidebar-border/60 bg-sidebar-control-surface px-2 py-1.5 text-start outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none"
     >
+      <span
+        aria-hidden
+        className="col-span-3 grid grid-cols-subgrid pb-1 text-4xs font-medium uppercase leading-none tracking-wider text-sidebar-muted-foreground/70"
+      >
+        <span />
+        {labels.map((label) => (
+          <span key={label} className="ps-0.5">
+            {label}
+          </span>
+        ))}
+      </span>
       {accounts.map((row) => (
         <AccountUsage key={row.account.key} row={row} now={now} />
       ))}
@@ -120,10 +132,14 @@ function AccountUsage({ row, now }: { readonly row: SidebarUsageAccount; readonl
   const refill = first ? formatResetsIn(first.window, now, m, "refill") : null;
   return (
     <span
-      className="flex min-w-0 flex-col gap-1.5 px-2.5 pt-2 pb-2.5"
+      className="col-span-3 grid grid-cols-subgrid items-center py-0.75"
       data-usage-account={row.account.key}
     >
-      <span className="flex min-w-0 items-center gap-1.5 text-2xs leading-none">
+      <SharedTooltipTrigger
+        label={refill ? `${name} · ${refill}` : name}
+        side="top"
+        render={<span className="flex min-w-0 items-center gap-1.5 text-2xs leading-none" />}
+      >
         <span
           aria-hidden
           className="size-1.5 shrink-0 rounded-full"
@@ -135,17 +151,10 @@ function AccountUsage({ row, now }: { readonly row: SidebarUsageAccount; readonl
         >
           {name}
         </span>
-        {refill ? (
-          <span className="ms-auto shrink-0 text-sidebar-muted-foreground tabular-nums">
-            {refill}
-          </span>
-        ) : null}
-      </span>
-      <span className="grid grid-cols-2 gap-x-3">
-        {row.windows.map((window) => (
-          <WindowUsage key={window.key} name={name} window={window} accent={accent} now={now} />
-        ))}
-      </span>
+      </SharedTooltipTrigger>
+      {row.windows.map((window) => (
+        <WindowUsage key={window.key} name={name} window={window} accent={accent} now={now} />
+      ))}
     </span>
   );
 }
@@ -182,24 +191,9 @@ function WindowUsage({
     <SharedTooltipTrigger
       label={tooltip}
       side="top"
-      render={<span className="flex min-w-0 flex-col gap-1 text-2xs leading-none" />}
+      render={<span className="flex items-center gap-1.5 text-2xs leading-none" />}
     >
-      <span className="flex min-w-0 items-baseline gap-1.5">
-        <span className="min-w-0 truncate text-sidebar-muted-foreground">{window.label}</span>
-        <span
-          className={cn(
-            "ms-auto font-semibold tabular-nums",
-            tone === "error"
-              ? "text-error-foreground"
-              : tone === "warning"
-                ? "text-warning-foreground"
-                : "text-sidebar-foreground",
-          )}
-        >
-          {remaining}%
-        </span>
-      </span>
-      <span className="relative h-1 rounded-full bg-muted-foreground/20 dark:bg-muted-foreground/15">
+      <span className="relative h-[3px] w-9 rounded-full bg-muted-foreground/20 dark:bg-muted-foreground/15">
         {remaining > 0 ? (
           <span
             className={cn(
@@ -220,6 +214,19 @@ function WindowUsage({
             style={{ left: `clamp(0.5px, ${timeLeft}%, calc(100% - 0.5px))` }}
           />
         ) : null}
+      </span>
+      <span
+        className={cn(
+          "w-[4ch] text-end font-semibold tabular-nums",
+          tone === "error"
+            ? "text-error-foreground"
+            : tone === "warning"
+              ? "text-warning-foreground"
+              : "text-sidebar-foreground",
+        )}
+      >
+        {remaining}
+        <span className="text-4xs font-medium opacity-60">%</span>
       </span>
     </SharedTooltipTrigger>
   );
