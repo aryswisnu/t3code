@@ -165,22 +165,22 @@ describe("DesktopAppIdentity", () => {
       stage: "Beta",
       environment: {},
       runtimeName: "T3 Code Beta",
-      displayName: "Thor Agent",
+      displayName: "THOR Agent",
     },
     {
       stage: "Nightly",
       environment: { appVersion: "1.2.3-nightly.20260920.2018" },
       runtimeName: "T3 Code Nightly",
-      displayName: "Thor Agent",
+      displayName: "THOR Agent",
     },
     {
       stage: "Dev",
       environment: { isPackaged: false, env: { VITE_DEV_SERVER_URL: "http://localhost:5173" } },
       runtimeName: "T3 Code Dev",
-      displayName: "Thor Agent (Dev)",
+      displayName: "THOR Agent (Dev)",
     },
   ])(
-    "uses the Thor Agent display name and keeps the native storage identity for $stage",
+    "uses the THOR Agent display name and keeps the native storage identity for $stage",
     ({ environment, runtimeName, displayName }) => {
       const calls: ElectronAppCalls = {
         setAboutPanelOptions: [],
