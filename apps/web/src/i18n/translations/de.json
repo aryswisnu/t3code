@@ -21787,6 +21787,16 @@
   "ed6d7d499e49f776": ", arbeitet",
   "e2d530b6975f1016": "Hinweis zum Anbieter-Update schließen",
   "3cef7762c22f5fb1": "Ausblenden, bis sich der Anbieterstatus ändert",
+  "ab20d4c486f0663f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [0, " sub session running"],
+        "other": [0, " sub sessions running"]
+      }
+    ]
+  ],
   "0d3c18666db35887": ["Gruppenaktionen für ", ["name"]],
   "fff4e0dabbb7668d": "Neuer Thread in Gruppe",
   "e63f39d2dec63ede": "Gruppe loslösen",
@@ -21849,16 +21859,6 @@
     ]
   ],
   "5d951bbad16901a1": "Angeheftet",
-  "ab20d4c486f0663f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [0, " sub session running"],
-        "other": [0, " sub sessions running"]
-      }
-    ]
-  ],
   "4eee0e126aaba815": "Aufgeweckt-Hinweis schließen",
   "2e39e8c8279662d7": "Thread jetzt aufwecken",
   "a8f30f631e2b010e": "Wartet auf die Synchronisierung mit seiner Umgebung",
@@ -21980,6 +21980,8 @@
       "v": "v"
     }
   ],
+  "242af279782500f0": [["name"], " · ", ["label"], ": ", ["remaining"], " % übrig"],
+  "655e5ff47f47156c": ["Zurückgesetzt ", ["resetsAt"]],
   "bd552766bcbbe3b3": "Desktop-App",
   "d34613bf880c6c24": "Nichts zu aktualisieren",
   "9f1635a2f4fa4dad": [
@@ -22391,7 +22393,6 @@
   "6977df3fb154ad9c": [["remaining"], " % übrig · ", ["timeLeft"], " % des Zeitfensters übrig"],
   "b7d2b3e87fd73e81": [["remaining"], " % übrig"],
   "8916271b7399914a": ["Zurückgesetzt ", ["resetsAt"], " · ", ["resetsIn"]],
-  "655e5ff47f47156c": ["Zurückgesetzt ", ["resetsAt"]],
   "c517732cc9303a51": "Wird verwendet…",
   "59e6cdf357f52c19": "Die Linie zeigt, wo gleichmäßiger Verbrauch läge.",
   "82f94ffdb2c10992": "Ein Reset-Guthaben verwenden?",

@@ -21594,6 +21594,16 @@
   "ed6d7d499e49f776": ", arbetar",
   "e2d530b6975f1016": "Stäng meddelandet om leverantörsuppdatering",
   "3cef7762c22f5fb1": "Stäng tills leverantörsstatusen ändras",
+  "ab20d4c486f0663f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [0, " sub session running"],
+        "other": [0, " sub sessions running"]
+      }
+    ]
+  ],
   "0d3c18666db35887": ["Gruppåtgärder för ", ["name"]],
   "fff4e0dabbb7668d": "Ny tråd i gruppen",
   "e63f39d2dec63ede": "Lossa grupp",
@@ -21656,16 +21666,6 @@
     ]
   ],
   "5d951bbad16901a1": "Fäst",
-  "ab20d4c486f0663f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [0, " sub session running"],
-        "other": [0, " sub sessions running"]
-      }
-    ]
-  ],
   "4eee0e126aaba815": "Stäng aviseringen Väckt",
   "2e39e8c8279662d7": "Väck tråden nu",
   "a8f30f631e2b010e": "Väntar på synkronisering med sin miljö",
@@ -21787,6 +21787,8 @@
       "v": "v"
     }
   ],
+  "242af279782500f0": [["name"], " · ", ["label"], ": ", ["remaining"], " % kvar"],
+  "655e5ff47f47156c": ["Återställs ", ["resetsAt"]],
   "bd552766bcbbe3b3": "Skrivbordsapp",
   "d34613bf880c6c24": "Inget att uppdatera",
   "9f1635a2f4fa4dad": [
@@ -22187,7 +22189,6 @@
   "6977df3fb154ad9c": [["remaining"], " % kvar · ", ["timeLeft"], " % av fönstret kvar"],
   "b7d2b3e87fd73e81": [["remaining"], " % kvar"],
   "8916271b7399914a": ["Återställs ", ["resetsAt"], " · ", ["resetsIn"]],
-  "655e5ff47f47156c": ["Återställs ", ["resetsAt"]],
   "c517732cc9303a51": "Använder…",
   "59e6cdf357f52c19": "Linjen visar var jämn förbrukning skulle ligga.",
   "82f94ffdb2c10992": "Använda en återställningskredit?",

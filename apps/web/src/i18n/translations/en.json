@@ -21439,6 +21439,16 @@
   "ed6d7d499e49f776": ", working",
   "e2d530b6975f1016": "Dismiss provider update notice",
   "3cef7762c22f5fb1": "Dismiss until provider status changes",
+  "ab20d4c486f0663f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [0, " sub session running"],
+        "other": [0, " sub sessions running"]
+      }
+    ]
+  ],
   "0d3c18666db35887": ["Group actions for ", ["name"]],
   "fff4e0dabbb7668d": "New thread in group",
   "e63f39d2dec63ede": "Unpin group",
@@ -21501,16 +21511,6 @@
     ]
   ],
   "5d951bbad16901a1": "Pinned",
-  "ab20d4c486f0663f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [0, " sub session running"],
-        "other": [0, " sub sessions running"]
-      }
-    ]
-  ],
   "4eee0e126aaba815": "Dismiss Woke notification",
   "2e39e8c8279662d7": "Wake thread now",
   "a8f30f631e2b010e": "Waiting to sync with its environment",
@@ -21632,6 +21632,8 @@
       "v": "v"
     }
   ],
+  "242af279782500f0": [["name"], " · ", ["label"], ": ", ["remaining"], "% left"],
+  "655e5ff47f47156c": ["Resets ", ["resetsAt"]],
   "bd552766bcbbe3b3": "Desktop app",
   "d34613bf880c6c24": "Nothing to update",
   "9f1635a2f4fa4dad": [
@@ -22031,7 +22033,6 @@
   "6977df3fb154ad9c": [["remaining"], "% left · ", ["timeLeft"], "% of the window left"],
   "b7d2b3e87fd73e81": [["remaining"], "% left"],
   "8916271b7399914a": ["Resets ", ["resetsAt"], " · ", ["resetsIn"]],
-  "655e5ff47f47156c": ["Resets ", ["resetsAt"]],
   "c517732cc9303a51": "Using…",
   "59e6cdf357f52c19": "The line is where even spending would be.",
   "82f94ffdb2c10992": "Use a reset credit?",
