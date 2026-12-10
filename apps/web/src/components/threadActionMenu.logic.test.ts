@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  buildSubthreadActionMenuItems,
   buildThreadActionMenuItems,
   threadActionRequiresOperate,
   type ThreadActionMenuState,
@@ -110,5 +111,39 @@ describe("buildThreadActionMenuItems", () => {
       canOpenInSplit: true,
     }).find((candidate) => candidate.id === "open-in-split");
     expect(item?.disabled).toBeFalsy();
+  });
+});
+
+describe("buildSubthreadActionMenuItems", () => {
+  const subthreadState: ThreadActionMenuState = {
+    ...baseState,
+    canPopout: true,
+    canOpenInSplit: true,
+    canStartSideChat: true,
+    branch: "main",
+  };
+
+  it("offers only pop-out, split view and copy, never a new sub-session", () => {
+    const items = buildSubthreadActionMenuItems(subthreadState);
+    expect(items.map((item) => item.id)).toEqual(["popout", "open-in-split", "copy"]);
+    expect(items[0]?.label).toBe("Pop out into window");
+    expect(items[0]?.separatorBefore).toBeUndefined();
+    expect(items[2]?.separatorBefore).toBe(true);
+  });
+
+  it("starts with copy without a leading separator when no window actions apply", () => {
+    const items = buildSubthreadActionMenuItems({
+      ...subthreadState,
+      canPopout: false,
+      canOpenInSplit: false,
+    });
+    expect(items.map((item) => item.id)).toEqual(["copy"]);
+    expect(items[0]?.separatorBefore).toBeUndefined();
+  });
+
+  it("keeps every item enabled for read-only clients, like the top-level menu", () => {
+    const items = buildSubthreadActionMenuItems({ ...subthreadState, canOperate: false });
+    expect(items.map((item) => item.id)).toEqual(["popout", "open-in-split", "copy"]);
+    expect(items.every((item) => !item.disabled)).toBe(true);
   });
 });
