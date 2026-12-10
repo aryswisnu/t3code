@@ -553,6 +553,8 @@ async function useDesktopViewport() {
 function overflowingParts(card: HTMLElement) {
   const box = card.getBoundingClientRect();
   return [...card.querySelectorAll<HTMLElement>("*")].flatMap((node) => {
+    // The shimmer band sweeps wider than its title on purpose; the truncating title clips it.
+    if (node.closest(".live-activity-focus")) return [];
     const rect = node.getBoundingClientRect();
     const past = Math.max(
       rect.right - box.right,
@@ -1233,6 +1235,33 @@ describe("sidebar subagent children", () => {
     ).not.toBeNull();
     expect(indicatorIn(child.id)).toBeNull();
     localStorage.removeItem(SUBTHREADS_KEY);
+  });
+
+  it("shimmers the title of a working top-level session, but not a finished one", async () => {
+    const { parent, threads } = familyShells(project("active").id);
+    const working = makeThreadFixture({
+      environmentId: parent.environmentId,
+      id: ThreadId.make("thread-top-working"),
+      projectId: parent.projectId,
+      title: "Busy session",
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-top"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "codex",
+        lastError: null,
+        updatedAt: "2026-06-20T00:05:00.000Z",
+      },
+    });
+    mockSidebar([...threads, working], null);
+
+    await using screen = await render(sidebar);
+    const shimmerIn = (id: string) =>
+      screen.container.querySelector(`[data-thread-item$="${id}"] .live-activity-focus`);
+    const shelf = screen.getByRole("button", { name: /^Working/ });
+    if (shelf.element().getAttribute("aria-expanded") === "false") await userEvent.click(shelf);
+    await expect.poll(() => shimmerIn(working.id)?.textContent).toBe("Busy session");
+    expect(shimmerIn(parent.id)).toBeNull();
   });
 
   it("nests a task another environment runs for its orchestrator, labelled with that machine", async () => {
