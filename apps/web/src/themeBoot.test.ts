@@ -8,12 +8,17 @@ import {
   isKnownThemePreference,
   resolveThemeAppearance,
   T3_CHAT_THEME,
+  CLAUDE_DARK_THEME,
   EMBER_THEME,
   GROVE_THEME,
   IRIS_THEME,
   OCEAN_THEME,
   THEME_APPEARANCE_MODE_STORAGE_KEY,
   THEME_FOLLOW_SYSTEM_STORAGE_KEY,
+  THEME_HALVES_STORAGE_KEY,
+  getThemeDefinition,
+  parseThemeHalves,
+  resolveThemeHalf,
   toCanonicalThemeColor,
 } from "./themePalette";
 
@@ -32,6 +37,7 @@ type BootResult = {
   backgroundColor: string;
   bootVariables: Record<string, string>;
   metaContent: string | null;
+  storage: Record<string, string>;
 };
 
 function runBootScript(options: {
@@ -70,11 +76,20 @@ function runBootScript(options: {
     documentElement,
     querySelectorAll: (selector: string) => (selector === 'meta[name="theme-color"]' ? [meta] : []),
   };
+  const storage: Record<string, string> = { ...options.storage };
   const fakeWindow = {
     localStorage: {
       getItem: (key: string): string | null => {
         if (options.storageThrows) throw new Error("storage blocked");
-        return options.storage?.[key] ?? null;
+        return storage[key] ?? null;
+      },
+      setItem: (key: string, value: string) => {
+        storage[key] = value;
+      },
+      key: (index: number): string | null => Object.keys(storage)[index] ?? null,
+      get length() {
+        if (options.storageThrows) throw new Error("storage blocked");
+        return Object.keys(storage).length;
       },
     },
     matchMedia: () => ({ matches: options.prefersDark }),
@@ -94,6 +109,7 @@ function runBootScript(options: {
     backgroundColor: documentElement.style.backgroundColor,
     bootVariables,
     metaContent: meta.content,
+    storage,
   };
 }
 
@@ -221,5 +237,67 @@ describe("index.html boot script", () => {
         expect(boot.metaContent).toBe(colors!.chrome);
       }
     }
+  });
+
+  it("keeps the Claude Dark boot splash in sync with its real palette", () => {
+    expect(getThemeColorsForMode(CLAUDE_DARK_THEME, "light")).toBeNull();
+    const colors = CLAUDE_DARK_THEME.colors;
+    const boot = runBootScript({
+      storage: { [THEME_STORAGE_KEY]: CLAUDE_DARK_THEME.id },
+      prefersDark: false,
+    });
+    expect(boot.themeId).toBe(CLAUDE_DARK_THEME.id);
+    expect(boot.isDark).toBe(true);
+    expect(boot.bootVariables["--boot-background"]).toBe(colors.canvas);
+    expect(boot.bootVariables["--boot-foreground"]).toBe(colors.text);
+    expect(boot.bootVariables["--boot-accent"]).toBe(colors.accent);
+    expect(boot.backgroundColor).toBe(colors.chrome);
+  });
+});
+
+describe("fresh install theme defaults", () => {
+  it.each([
+    { prefersDark: false, themeId: "ember", isDark: false },
+    { prefersDark: true, themeId: "claude-dark", isDark: true },
+  ])(
+    "follows the system with Ember light and Claude Dark dark (dark OS: $prefersDark)",
+    ({ prefersDark, themeId, isDark }) => {
+      const boot = runBootScript({ storage: {}, prefersDark });
+      expect(boot.storage).toEqual({
+        [THEME_STORAGE_KEY]: "ember",
+        [THEME_APPEARANCE_MODE_STORAGE_KEY]: "system",
+        [THEME_HALVES_STORAGE_KEY]: JSON.stringify({ dark: "claude-dark" }),
+      });
+      expect(boot.themeId).toBe(themeId);
+      expect(boot.isDark).toBe(isDark);
+      expect(boot.themeSelected).toBe("true");
+    },
+  );
+
+  it("lets the runtime resolve the seeded halves to Ember and Claude Dark", () => {
+    const { storage } = runBootScript({ storage: {}, prefersDark: true });
+    const halves = parseThemeHalves(storage[THEME_HALVES_STORAGE_KEY] ?? null);
+    const theme = storage[THEME_STORAGE_KEY]!;
+    expect(resolveThemeHalf(theme, halves, "light")).toBe("ember");
+    expect(resolveThemeHalf(theme, halves, "dark")).toBe("claude-dark");
+    expect(getThemeDefinition("claude-dark")?.syntax?.dark?.keyword).toEqual({
+      color: "#c79bff",
+      font_weight: 700,
+    });
+    expect(runtimeResolvedAppearance(storage, true)).toBe("dark");
+    expect(runtimeResolvedAppearance(storage, false)).toBe("light");
+  });
+
+  it("keeps a saved theme choice", () => {
+    const boot = runBootScript({ storage: { [THEME_STORAGE_KEY]: "grove" }, prefersDark: true });
+    expect(boot.storage).toEqual({ [THEME_STORAGE_KEY]: "grove" });
+    expect(boot.themeId).toBe("grove");
+  });
+
+  it("does not seed defaults for an existing install without a theme choice", () => {
+    const storage = { "t3code:last-project": "demo" };
+    const boot = runBootScript({ storage, prefersDark: true });
+    expect(boot.storage).toEqual(storage);
+    expect(boot.themeId).toBeUndefined();
   });
 });

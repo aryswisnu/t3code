@@ -122,6 +122,14 @@
               chrome: "oklch(0.225975 0.031062 293.741)",
             },
           },
+          "claude-dark": {
+            dark: {
+              background: "oklch(0.191251 0 0)",
+              foreground: "oklch(0.91887 0 0)",
+              accent: "oklch(0.684367 0.14266 45.853)",
+              chrome: "oklch(0.191251 0 0)",
+            },
+          },
         };
         const BUILT_IN_THEME_MODES = Object.fromEntries(
           Object.entries(BUILT_IN_THEME_PALETTES).map(([id, palettes]) => [
@@ -138,6 +146,7 @@
           "ocean",
           "ember",
           "iris",
+          "claude-dark",
           "t3-chat-dark",
           "t3-grove",
           "t3-ocean",
@@ -218,6 +227,23 @@
           );
         };
 
+        // A new install (no t3code: keys yet) starts on Ember, with Claude Dark for dark mode.
+        try {
+          const storage = window.localStorage;
+          let isNewInstall = true;
+          for (let index = 0; index < storage.length; index += 1) {
+            if (storage.key(index)?.startsWith("t3code:")) {
+              isNewInstall = false;
+              break;
+            }
+          }
+          if (isNewInstall) {
+            storage.setItem("t3code:theme", "ember");
+            storage.setItem(THEME_APPEARANCE_MODE_STORAGE_KEY, "system");
+            storage.setItem(THEME_HALVES_STORAGE_KEY, JSON.stringify({ dark: "claude-dark" }));
+          }
+        } catch {}
+
         try {
           const storedTheme = window.localStorage.getItem("t3code:theme");
           const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -248,7 +274,11 @@
             themeModes !== null;
           const theme = isKnownTheme && storedTheme ? storedTheme : "system";
           const isThemed = isKnownTheme && themeModes !== null;
-          const baseAppearance = customTheme ? customTheme.appearance : "light";
+          const baseAppearance = customTheme
+            ? customTheme.appearance
+            : builtInModes?.length === 1
+              ? builtInModes[0]
+              : "light";
           const systemMode = prefersDark ? "dark" : "light";
           const storedAppearanceMode = window.localStorage.getItem(
             THEME_APPEARANCE_MODE_STORAGE_KEY,
