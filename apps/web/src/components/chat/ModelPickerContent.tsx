@@ -49,6 +49,7 @@ import {
 } from "../ui/combobox";
 import { ModelEsque } from "./providerIconUtils";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { registerModelPickerContent } from "../../modelPickerVisibility";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import {
@@ -75,6 +76,7 @@ import {
 } from "../../providerInstances";
 import { providerModelKey, sortProviderModelItems } from "../../modelOrdering";
 import { hasRuntimeModelCatalog } from "../../providerModels";
+import { quotaSwitchSuggestion, type QuotaSwitchSuggestion } from "./modelPickerQuota.logic";
 
 type ModelPickerItem = {
   slug: string;
@@ -271,6 +273,31 @@ function ModelPickerProviderNotices({
         </p>
       ))}
     </>
+  );
+}
+
+function ModelPickerQuotaHint({
+  suggestion,
+  onSelectInstance,
+}: {
+  suggestion: QuotaSwitchSuggestion;
+  onSelectInstance: (instanceId: ProviderInstanceId) => void;
+}) {
+  const gt = useGT();
+  const { low, alternative, alternativeRemainingPercent } = suggestion;
+  return (
+    <p
+      data-model-picker-quota-hint
+      className="shrink-0 border-t border-border/70 px-3 py-2 text-xs leading-snug text-muted-foreground"
+    >
+      <span className="text-warning-foreground">
+        {gt`${{ window: low.label }} ${{ remaining: low.remainingPercent }}% left`}
+      </span>
+      {" · "}
+      <InlineButton onClick={() => onSelectInstance(alternative.instanceId)}>
+        {gt`${{ provider: alternative.displayName }} has ${{ remaining: alternativeRemainingPercent }}%`}
+      </InlineButton>
+    </p>
   );
 }
 
@@ -825,6 +852,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         )
       : [];
 
+  const nowMinute = useNowMinute();
+  const quotaSuggestion =
+    !isSearching && selectedEntry
+      ? quotaSwitchSuggestion(
+          selectedEntry,
+          instanceEntries.filter(matchesLockedProvider),
+          Date.parse(`${nowMinute}:00Z`),
+        )
+      : null;
+
   const updateRequiredNotices = instanceEntries.flatMap((entry) => {
     const shown = isSearching
       ? matchesLockedProvider(entry)
@@ -1257,6 +1294,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               onRequestClose={onRequestClose}
               onOpenProviderSetup={onOpenProviderSetup}
             />
+            {quotaSuggestion ? (
+              <ModelPickerQuotaHint
+                suggestion={quotaSuggestion}
+                onSelectInstance={handleSelectInstance}
+              />
+            ) : null}
             {props.listFooter}
           </div>
         </Combobox>
