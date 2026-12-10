@@ -43,6 +43,23 @@ if [ "$BUILD" = 1 ]; then
 fi
 [ -f "$ZIP" ] || { echo "missing $ZIP" >&2; exit 1; }
 
+SIGN_NAME="THOR Agent Local Signing"
+IDENTITY="$(security find-certificate -c "$SIGN_NAME" -Z "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null | sed -n 's/^SHA-1 hash: //p' | head -1)"
+if [ -n "$IDENTITY" ]; then
+  echo "==> sign with \"$SIGN_NAME\""
+  SIGN_DIR="$(mktemp -d)"
+  ditto -x -k "$ZIP" "$SIGN_DIR"
+  APP="$(find "$SIGN_DIR" -maxdepth 1 -name '*.app' | head -1)"
+  (cd "$REPO" && fnm exec --using=26.14.0 -- node "$REPO/scripts/arys/thor-sign.mjs" "$APP" "$IDENTITY")
+  codesign --verify --deep --strict "$APP"
+  codesign -d -r- "$APP" 2>&1 | grep -q "certificate leaf" || { echo "signature has no certificate leaf" >&2; exit 1; }
+  rm -f "$ZIP"
+  ditto -c -k --keepParent "$APP" "$ZIP"
+  rm -rf "$SIGN_DIR"
+else
+  echo "==> no \"$SIGN_NAME\" certificate: keeping the ad-hoc signature" >&2
+fi
+
 for host in $HOSTS; do
   case "$host" in
     mini)
