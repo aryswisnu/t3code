@@ -21818,6 +21818,16 @@
   "ed6d7d499e49f776": ", en cours",
   "e2d530b6975f1016": "Ignorer l’avis de mise à jour du fournisseur",
   "3cef7762c22f5fb1": "Ignorer jusqu’au prochain changement de statut du fournisseur",
+  "ab20d4c486f0663f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [0, " sub session running"],
+        "other": [0, " sub sessions running"]
+      }
+    ]
+  ],
   "0d3c18666db35887": ["Actions du groupe ", ["name"]],
   "fff4e0dabbb7668d": "Nouveau fil dans le groupe",
   "e63f39d2dec63ede": "Désépingler le groupe",
@@ -21880,16 +21890,6 @@
     ]
   ],
   "5d951bbad16901a1": "Épinglés",
-  "ab20d4c486f0663f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [0, " sub session running"],
-        "other": [0, " sub sessions running"]
-      }
-    ]
-  ],
   "4eee0e126aaba815": "Ignorer la notification Réveillé",
   "2e39e8c8279662d7": "Réveiller le fil maintenant",
   "a8f30f631e2b010e": "En attente de synchronisation avec son environnement",
@@ -22011,6 +22011,8 @@
       "v": "v"
     }
   ],
+  "242af279782500f0": [["name"], " · ", ["label"], ": ", ["remaining"], " % restant"],
+  "655e5ff47f47156c": ["Réinitialisation ", ["resetsAt"]],
   "bd552766bcbbe3b3": "App de bureau",
   "d34613bf880c6c24": "Rien à mettre à jour",
   "9f1635a2f4fa4dad": [
@@ -22417,7 +22419,6 @@
   "6977df3fb154ad9c": [["remaining"], " % restant · ", ["timeLeft"], " % de la fenêtre restant"],
   "b7d2b3e87fd73e81": [["remaining"], " % restant"],
   "8916271b7399914a": ["Réinitialisation ", ["resetsAt"], " · ", ["resetsIn"]],
-  "655e5ff47f47156c": ["Réinitialisation ", ["resetsAt"]],
   "c517732cc9303a51": "Utilisation…",
   "59e6cdf357f52c19": "La ligne indique où en serait une consommation régulière.",
   "82f94ffdb2c10992": "Utiliser un crédit de réinitialisation ?",

@@ -21706,6 +21706,16 @@
   "ed6d7d499e49f776": ", en curso",
   "e2d530b6975f1016": "Descartar aviso de actualización del proveedor",
   "3cef7762c22f5fb1": "Descartar hasta que cambie el estado del proveedor",
+  "ab20d4c486f0663f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [0, " sub session running"],
+        "other": [0, " sub sessions running"]
+      }
+    ]
+  ],
   "0d3c18666db35887": ["Acciones del grupo ", ["name"]],
   "fff4e0dabbb7668d": "Nuevo hilo en el grupo",
   "e63f39d2dec63ede": "Desfijar grupo",
@@ -21768,16 +21778,6 @@
     ]
   ],
   "5d951bbad16901a1": "Fijados",
-  "ab20d4c486f0663f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [0, " sub session running"],
-        "other": [0, " sub sessions running"]
-      }
-    ]
-  ],
   "4eee0e126aaba815": "Descartar notificación de reactivación",
   "2e39e8c8279662d7": "Reactivar hilo ahora",
   "a8f30f631e2b010e": "Esperando para sincronizar con su entorno",
@@ -21899,6 +21899,8 @@
       "v": "v"
     }
   ],
+  "242af279782500f0": [["name"], " · ", ["label"], ": ", "queda un ", ["remaining"], "%"],
+  "655e5ff47f47156c": ["Se restablece ", ["resetsAt"]],
   "bd552766bcbbe3b3": "App de escritorio",
   "d34613bf880c6c24": "Nada que actualizar",
   "9f1635a2f4fa4dad": [
@@ -22310,7 +22312,6 @@
   ],
   "b7d2b3e87fd73e81": ["Queda un ", ["remaining"], "%"],
   "8916271b7399914a": ["Se restablece ", ["resetsAt"], " · ", ["resetsIn"]],
-  "655e5ff47f47156c": ["Se restablece ", ["resetsAt"]],
   "c517732cc9303a51": "Usando…",
   "59e6cdf357f52c19": "La línea marca dónde estaría un gasto uniforme.",
   "82f94ffdb2c10992": "¿Usar un crédito de restablecimiento?",
