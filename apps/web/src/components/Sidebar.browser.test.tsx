@@ -50,7 +50,8 @@ import {
   useQuietThreadShells,
   useServerConfigs,
 } from "../state/entities";
-import { useEnvironmentIdentities } from "../state/environments";
+import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
+import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -1289,9 +1290,11 @@ describe("sidebar sticky section headers", () => {
       )!;
       if (toggle.getAttribute("aria-expanded") === "false") await act(() => toggle.click());
     }
+    // The shelves outgrow their share of the sidebar, so they scroll on their own.
     const viewport = screen.container.querySelector<HTMLElement>(
-      "[data-slot=scroll-area-viewport]",
+      '[data-testid="sidebar-shelves"]',
     )!;
+    await expect.poll(() => viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight);
     const header = (marker: string) =>
       screen.container.querySelector<HTMLElement>(`[data-testid="sidebar-${marker}"]`)!;
     const offsetFromTop = (marker: string) =>
@@ -1326,5 +1329,212 @@ describe("sidebar sticky section headers", () => {
     await expect
       .element(screen.getByTestId("sidebar-settled-shelf-toggle"))
       .toHaveAttribute("aria-expanded", "false");
+  });
+});
+
+describe("sidebar shelves", () => {
+  it("keeps the shelves in view under a scrolling thread list and walks rows across both", async () => {
+    using stack = new DisposableStack();
+    // The real stylesheet: sticky positioning and the scroll viewport need actual layout.
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const activeProject = project("active");
+    const shell = (id: string, overrides: Partial<EnvironmentThreadShell> = {}) =>
+      makeThreadFixture({
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+        id: ThreadId.make(id),
+        title: id,
+        ...overrides,
+      });
+    const threads = [
+      ...Array.from({ length: 20 }, (_, index) => shell(`active-${index}`)),
+      ...Array.from({ length: 3 }, (_, index) =>
+        shell(`settled-${index}`, {
+          settledOverride: "settled",
+          settledAt: "2026-01-01T00:00:00.000Z",
+        }),
+      ),
+    ];
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden" style={{ height: 480 }}>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+    const settledToggle = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="shelf:settled"]',
+    )!;
+    if (settledToggle.getAttribute("aria-expanded") === "false")
+      await act(() => settledToggle.click());
+    const viewport = screen.container.querySelector<HTMLElement>(
+      "[data-slot=scroll-area-viewport]",
+    )!;
+    const settledHeader = screen.container.querySelector<HTMLElement>(
+      '[data-testid="sidebar-settled-header"]',
+    )!;
+    const shelves = screen.container.querySelector<HTMLElement>('[data-testid="sidebar-shelves"]');
+    const inView = (element: HTMLElement) => {
+      const box = element.getBoundingClientRect();
+      const bounds = viewport.getBoundingClientRect();
+      return box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1;
+    };
+
+    // The active list overflows, yet the Settled shelf shows without scrolling to it.
+    expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight);
+    await expect.poll(() => inView(settledHeader)).toBe(true);
+    expect(shelves?.contains(settledHeader)).toBe(true);
+    const headerTop = settledHeader.getBoundingClientRect().top;
+    viewport.scrollTop = viewport.scrollHeight / 2;
+    await expect.poll(() => viewport.scrollTop).toBeGreaterThan(0);
+    expect(settledHeader.getBoundingClientRect().top).toBeCloseTo(headerTop, 0);
+    viewport.scrollTop = 0;
+
+    // Arrow keys move between the scrolling rows and the shelf rows as one list.
+    const firstRow = screen.container.querySelector<HTMLElement>("[data-sidebar-row]")!;
+    await act(() => firstRow.focus());
+    await userEvent.keyboard("{End}");
+    expect(shelves?.contains(document.activeElement)).toBe(true);
+    for (let step = 0; step < 10 && document.activeElement !== settledToggle; step++)
+      await userEvent.keyboard("{ArrowUp}");
+    expect(document.activeElement).toBe(settledToggle);
+    await userEvent.keyboard("{ArrowUp}");
+    const lastActiveRow = document.activeElement as HTMLElement;
+    expect(shelves?.contains(lastActiveRow)).toBe(false);
+    expect(lastActiveRow.matches("[data-sidebar-row]")).toBe(true);
+    // The row focus moved to scrolls into view above the shelves, not behind them.
+    await expect
+      .poll(() => lastActiveRow.getBoundingClientRect().bottom)
+      .toBeLessThanOrEqual(shelves!.getBoundingClientRect().top + 1);
+    expect(inView(lastActiveRow)).toBe(true);
+  });
+
+  it.each([
+    ["settles a thread dragged down onto the stuck Settled header", "settle"],
+    ["lifts a Settled row out of the stuck shelf up into Active", "lift"],
+  ] as const)("%s", async (_name, direction) => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const activeProject = project("active");
+    const shell = (id: string, overrides: Partial<EnvironmentThreadShell> = {}) =>
+      makeThreadFixture({
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+        id: ThreadId.make(id),
+        title: id,
+        ...overrides,
+      });
+    const threads = [
+      ...Array.from({ length: 20 }, (_, index) => shell(`active-${index}`)),
+      shell("settled-0", { settledOverride: "settled", settledAt: "2026-01-01T00:00:00.000Z" }),
+    ];
+    const command = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([activeProject.environmentId]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          activeProject.environmentId,
+          { environment: { capabilities: {} } } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+    vi.mocked(useOrchestrationCommand).mockReturnValue(command);
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    stack.defer(() => {
+      vi.mocked(useEnvironmentScope).mockReset();
+      vi.mocked(readEnvironmentScope).mockReset();
+      vi.mocked(useConnectedEnvironmentIds).mockReset();
+      vi.mocked(useServerConfigs).mockReset();
+      vi.mocked(readEnvironmentServerConfigLoaded).mockReset();
+      vi.mocked(useOrchestrationCommand).mockReset();
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden" style={{ height: 480 }}>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+    const settledToggle = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="shelf:settled"]',
+    )!;
+    // A real press: rows a shelf reveals on its own ignore presses for a moment.
+    if (settledToggle.getAttribute("aria-expanded") === "false")
+      await userEvent.click(settledToggle);
+    const rowOf = (thread: EnvironmentThreadShell) =>
+      screen.container.querySelector<HTMLElement>(
+        `[data-sidebar-row="${scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))}"]`,
+      )!;
+    const drag = async (row: HTMLElement, endY: number, release = true) => {
+      const from = row.getBoundingClientRect();
+      const startY = from.top + from.height / 2;
+      const pointer = (type: string, y: number) =>
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          isPrimary: true,
+          button: 0,
+          buttons: type === "pointerup" ? 0 : 1,
+          clientX: from.left + from.width / 2,
+          clientY: y,
+        });
+      await act(() => row.dispatchEvent(pointer("pointerdown", startY)));
+      const step = endY > startY ? 24 : -24;
+      for (let y = startY + Math.sign(step) * 10; (endY - y) * step > 0; y += step) {
+        await act(() => document.dispatchEvent(pointer("pointermove", y)));
+      }
+      await act(() => document.dispatchEvent(pointer("pointermove", endY)));
+      if (release) await act(() => document.dispatchEvent(pointer("pointerup", endY)));
+      return () => act(() => document.dispatchEvent(pointer("pointerup", endY)));
+    };
+    const commandFor = (thread: EnvironmentThreadShell) =>
+      expect
+        .poll(() => command.mock.calls.map(([call]) => call))
+        .toContainEqual(
+          expect.objectContaining({
+            environmentId: thread.environmentId,
+            input: expect.objectContaining({ threadId: thread.id }),
+          }),
+        );
+
+    if (direction === "settle") {
+      const settledHeader = screen.container
+        .querySelector<HTMLElement>('[data-testid="sidebar-settled-header"]')!
+        .getBoundingClientRect();
+      await drag(rowOf(threads[1]!), settledHeader.top + settledHeader.height / 2);
+      await commandFor(threads[1]!);
+    } else {
+      const activeRow = screen.container
+        .querySelectorAll<HTMLElement>('[data-testid="sidebar-row-card"]')[1]!
+        .getBoundingClientRect();
+      const settledRow = rowOf(threads[20]!);
+      const endY = activeRow.top + activeRow.height / 2;
+      const release = await drag(settledRow, endY, false);
+      // The label limit comes from the Active list, not from the shelf the row starts in.
+      await expect
+        .poll(() => {
+          const lifted = settledRow.getBoundingClientRect();
+          return Math.abs(lifted.top + lifted.height / 2 - endY) < lifted.height;
+        })
+        .toBe(true);
+      await release();
+    }
   });
 });

@@ -14,7 +14,10 @@ function progress(animation: Animation) {
 }
 
 /** Position the list so all direct children's offsetTop share an origin. */
-export function createSidebarListMotion(parent: HTMLUListElement) {
+export function createSidebarListMotion(
+  parent: HTMLUListElement,
+  { bottomAnchored = false }: { bottomAnchored?: boolean } = {},
+) {
   let positions: Map<HTMLElement, RowPosition> | null = null;
   let disposed = false;
   const reducedMotion = parent.ownerDocument.defaultView?.matchMedia(
@@ -24,7 +27,10 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
   const entering = new Map<HTMLElement, { animation: Animation; travel: number }>();
   const exiting = new Map<HTMLElement, Animation>();
   let released: { tops: Map<HTMLElement, number>; scrollTop: number } | null = null;
-  const scroller = parent.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+  // A list stuck to the bottom of the viewport stays put while it scrolls.
+  const scroller = bottomAnchored
+    ? null
+    : parent.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
   const originalPaddingBottom = parent.style.paddingBottom;
   let releasePadding = 0;
   let scrollTop = scroller?.scrollTop ?? 0;
@@ -154,13 +160,15 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
         if (missing > 0) setReleasePadding(releasePadding + missing);
         scroller.scrollTop = released.scrollTop;
       } else trimReleasePadding();
+      // A list stuck to the bottom grows upward, so its rows keep their place relative to its bottom.
+      const base = bottomAnchored ? parent.offsetHeight : 0;
       const next = new Map(
         Array.from(parent.children)
           .filter((node): node is HTMLElement => node instanceof HTMLElement && !exiting.has(node))
           .map((node) => [
             node,
             {
-              top: node.offsetTop,
+              top: node.offsetTop - base,
               left: node.offsetLeft,
               width: node.offsetWidth,
               height: node.offsetHeight,
@@ -217,7 +225,12 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
         for (const [node, position] of positions!) {
           if (next.has(node)) continue;
           const delta = ridingDelta(oldOrder, oldOrder.indexOf(node), (n) => next.has(n));
-          fadeOut(node, position, delta === undefined ? rowTravel(position.height) : -delta, shift);
+          fadeOut(
+            node,
+            position,
+            delta === undefined ? rowTravel(position.height) : -delta,
+            shift + base,
+          );
         }
       }
       for (const [node, entry] of entering) {
@@ -276,7 +289,8 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
     release(labelHeight: number) {
       suspend();
       const offset = Math.min(labelHeight, scroller?.scrollTop ?? 0);
-      const origin = parent.getBoundingClientRect().top + offset;
+      const bounds = parent.getBoundingClientRect();
+      const origin = bottomAnchored ? bounds.bottom : bounds.top + offset;
       released = {
         tops: new Map(
           Array.from(parent.children)

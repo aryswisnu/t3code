@@ -23,10 +23,11 @@ function editsText(event: KeyboardEvent) {
 // A stuck row's offsetTop follows scroll, so it never slides under the pointer.
 const STICKY_ROW = "[data-sidebar-sticky]";
 
-function readTops(list: HTMLElement) {
+function readTops(list: HTMLElement, bottomAnchored: boolean) {
   const tops = new Map<HTMLElement, number>();
   // Include list.offsetTop so hiding the empty state above the list keeps bottom-aligned rows invariant.
-  const listTop = list.offsetTop;
+  // A list stuck to the bottom grows upward, so its rows keep their place relative to its bottom.
+  const listTop = bottomAnchored ? -list.offsetHeight : list.offsetTop;
   for (const child of list.children) {
     if (child instanceof HTMLElement && !child.matches(STICKY_ROW)) {
       tops.set(child, listTop + child.offsetTop);
@@ -41,9 +42,12 @@ function readTops(list: HTMLElement) {
  * to the neighbouring row. Call `update` after each commit that can move rows.
  * The list must be positioned so every direct child's offsetTop shares its origin.
  */
-export function createSidebarShiftGuard(list: HTMLElement) {
+export function createSidebarShiftGuard(
+  list: HTMLElement,
+  { bottomAnchored = false }: { bottomAnchored?: boolean } = {},
+) {
   const view = list.ownerDocument.defaultView;
-  let tops = readTops(list);
+  let tops = readTops(list, bottomAnchored);
   const movedAt = new WeakMap<Element, number>();
   let lastInputAt = Number.NEGATIVE_INFINITY;
   // Pointers still down on a dropped press. Only their own release or cancel ends the drop, so
@@ -115,7 +119,7 @@ export function createSidebarShiftGuard(list: HTMLElement) {
 
   return {
     update() {
-      const next = readTops(list);
+      const next = readTops(list, bottomAnchored);
       const now = performance.now();
       // A list filling from empty slid nothing under the pointer.
       const ownMove = tops.size === 0 || now - lastInputAt < OWN_INPUT_WINDOW_MS;

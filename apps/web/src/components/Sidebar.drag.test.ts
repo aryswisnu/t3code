@@ -344,9 +344,10 @@ describe("sidebar drag projection", () => {
       "a",
       "s2",
     );
-    expect(result.get(sidebarMarkerId("settled-header"))?.y).toBe(-46);
-    expect(result.get("s1")?.y).toBe(-46);
-    expect(result.get("s2")?.y).toBe(-9);
+    // The shelves are their own list, so the active row leaving does not lift them.
+    expect(result.get(sidebarMarkerId("settled-header"))?.y).toBe(0);
+    expect(result.get("s1")?.y).toBe(0);
+    expect(result.get("s2")?.y).toBe(37);
   });
 
   it.each([["a1", 83]] as const)(
@@ -364,7 +365,7 @@ describe("sidebar drag projection", () => {
       const result = preview({ items, settledOrder: [], settledExpanded: true }, "s", over);
       expect(result.get("a1")?.y).toBe(firstOffset);
       expect(result.get("a2")?.y).toBe(83);
-      expect(result.get(sidebarMarkerId("settled-header"))?.y).toBe(83);
+      expect(result.get(sidebarMarkerId("settled-header"))?.y).toBe(0);
     },
   );
 
@@ -417,6 +418,39 @@ describe("sidebar drag projection", () => {
       }
     },
   );
+
+  it("starts the shelves at their stuck header when the rows above run behind them", () => {
+    const items = [
+      pinnedHeader,
+      divider,
+      thread("a1", "active"),
+      thread("a2", "active"),
+      thread("a3", "active"),
+      settledHeader,
+      thread("s1", "settled"),
+    ];
+    const args = layout(items, "a1", sidebarMarkerId("settled-header"));
+    // The shelves stick to the bottom of a short viewport, over the end of the Active rows.
+    const shelfTop = args.rects[3]!.top;
+    const rects = args.rects.map((rect, index) =>
+      index >= items.indexOf(settledHeader)
+        ? { ...rect, top: rect.top - 300 + shelfTop, bottom: rect.bottom - 300 + shelfTop }
+        : rect,
+    );
+    rects[5] = { ...args.rects[5]!, top: shelfTop, bottom: shelfTop + 32 };
+    rects[6] = { ...args.rects[6]!, top: shelfTop + 33, bottom: shelfTop + 69 };
+    const strategy = createSidebarSortingStrategy({
+      items,
+      settledOrder: ["a1", "s1"],
+      settledExpanded: true,
+    });
+    const offset = (id: string) =>
+      strategy({ ...args, rects, index: items.findIndex((item) => sidebarListItemId(item) === id) })
+        ?.y;
+    // The header keeps its place; the settled row makes room for the dropped one above it.
+    expect(offset(sidebarMarkerId("settled-header"))).toBe(0);
+    expect(offset("s1")).toBe(37);
+  });
 
   it("updates the projection when the target or measured geometry changes", () => {
     const strategy = createSidebarSortingStrategy({

@@ -3,6 +3,7 @@ import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
+import { observeResize } from "../lib/observeResize";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
@@ -996,6 +997,9 @@ function checkThreadOperations(
 
 const SIDEBAR_DRAG_DISTANCE = 6;
 
+// The Working, Snoozed and Settled shelves stay in view below the scrolling list, up to this share
+// of the sidebar's height.
+const SIDEBAR_SHELVES_MAX_SHARE = 0.45;
 // dnd-kit's 20% edge zone at full speed runs the list away while the pointer rests near the bottom.
 const SIDEBAR_AUTO_SCROLL: AutoScrollOptions = { threshold: { x: 0, y: 0.05 }, acceleration: 3 };
 
@@ -1166,11 +1170,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const renamingOriginalTitleRef = useRef("");
   const settlingThreadKeysRef = useRef(new Set<string>());
   const threadListRef = useRef<HTMLUListElement | null>(null);
+  const shelvesListRef = useRef<HTMLUListElement | null>(null);
   const searchResultsListRef = useRef<HTMLUListElement | null>(null);
   const sidebarContentRef = useRef<HTMLDivElement | null>(null);
   const dragLabelOffsetRef = useRef(0);
-  const listMotionRef = useRef<ReturnType<typeof createSidebarListMotion> | null>(null);
-  const shiftGuardRef = useRef<ReturnType<typeof createSidebarShiftGuard> | null>(null);
+  // One each for the scrolling list and the shelves stuck below it.
+  const listMotionsRef = useRef(new Set<ReturnType<typeof createSidebarListMotion>>());
+  const shiftGuardsRef = useRef(new Set<ReturnType<typeof createSidebarShiftGuard>>());
+  const fitShelvesRef = useRef<(() => void) | null>(null);
   const [dragState, setDragState] = useState<{
     readonly activeKey: string;
     readonly activeSection: SidebarSection;
@@ -1981,32 +1988,54 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     restrictBelowPins,
     restrictToFirstScrollableAncestor,
   ];
+  const attachListMotion = (node: HTMLUListElement, bottomAnchored: boolean) => {
+    const motion = createSidebarListMotion(node, { bottomAnchored });
+    listMotionsRef.current.add(motion);
+    motion.update(false);
+    const shiftGuard = createSidebarShiftGuard(node, { bottomAnchored });
+    shiftGuardsRef.current.add(shiftGuard);
+    return () => {
+      motion.dispose();
+      shiftGuard.dispose();
+      listMotionsRef.current.delete(motion);
+      shiftGuardsRef.current.delete(shiftGuard);
+    };
+  };
   const attachListMotionRef = (node: HTMLUListElement) => {
     threadListRef.current = node;
-    const motion = createSidebarListMotion(node);
-    listMotionRef.current = motion;
-    motion.update(false);
-    const shiftGuard = createSidebarShiftGuard(node);
-    shiftGuardRef.current = shiftGuard;
+    const detachMotion = attachListMotion(node, false);
     return () => {
       // Search replaces this list while the Sidebar stays mounted, and a drag
       // whose rows are gone can never drop. The compiler memoizes this callback
       // with no deps (it reads only refs), so the cleanup runs only on unmount.
       dragSensorRef.current?.cancel();
-      motion.dispose();
-      shiftGuard.dispose();
-      if (listMotionRef.current === motion) listMotionRef.current = null;
-      if (shiftGuardRef.current === shiftGuard) shiftGuardRef.current = null;
+      detachMotion();
       if (threadListRef.current === node) threadListRef.current = null;
     };
   };
-
-  const attachTreeRef = (node: HTMLUListElement) => {
-    const detachMotion = attachListMotionRef(node);
-    const detachTree = attachSidebarTree(node);
+  const attachShelvesRef = (node: HTMLUListElement) => {
+    shelvesListRef.current = node;
+    const detachMotion = attachListMotion(node, true);
+    const viewport = node.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+    // Only overflowing shelves scroll on their own: a scroll container clips and confines rows
+    // dragged out of it.
+    const fit = () => {
+      if (!viewport) return;
+      const cap = Math.floor(viewport.clientHeight * SIDEBAR_SHELVES_MAX_SHARE);
+      node.style.maxHeight = `${cap}px`;
+      node.style.overflowY = node.scrollHeight > cap ? "auto" : "";
+      // Keyboard and route reveals stop above the shelves instead of behind them.
+      viewport.style.scrollPaddingBottom = `${node.offsetHeight}px`;
+    };
+    fit();
+    fitShelvesRef.current = fit;
+    const stopObserving = observeResize(viewport ? [viewport, node] : node, fit);
     return () => {
-      detachTree?.();
+      stopObserving();
+      if (fitShelvesRef.current === fit) fitShelvesRef.current = null;
+      if (viewport) viewport.style.scrollPaddingBottom = "";
       detachMotion();
+      if (shelvesListRef.current === node) shelvesListRef.current = null;
     };
   };
 
@@ -2023,7 +2052,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     dragScrollRef.current = null;
     endThreadContextDrag();
     if (started) {
-      listMotionRef.current?.release(scroll && !scroll.outside ? scroll.labelHeight : 0);
+      for (const motion of listMotionsRef.current)
+        motion.release(scroll && !scroll.outside ? scroll.labelHeight : 0);
       setDragState(null);
     }
   };
@@ -2248,7 +2278,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const activeSection =
       sectionByThreadKey.get(activeKey) ?? groupOutlines.get(activeKey)?.section;
     if (activeSection === undefined) return;
-    listMotionRef.current?.suspend();
+    for (const motion of listMotionsRef.current) motion.suspend();
     const list = threadListRef.current;
     const viewport = list?.closest('[data-slot="scroll-area-viewport"]');
     // The labels are sized in rem, and the interface font size setting changes the root size.
@@ -2272,12 +2302,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ? '[data-testid="sidebar-pinned-divider"]'
         : '[data-testid="sidebar-pinned-header"]',
     );
-    if (list && header) {
+    // dnd-kit measures the label's limit from the lifted row's own list.
+    const ownList =
+      activeSection === "pinned" || activeSection === "active" ? list : shelvesListRef.current;
+    if (list && ownList && header) {
       const listRect = list.getBoundingClientRect();
       const scale = list.offsetWidth > 0 ? listRect.width / list.offsetWidth : 1;
       dragLabelOffsetRef.current =
         header.getBoundingClientRect().top -
-        listRect.top +
+        ownList.getBoundingClientRect().top +
         (draggedGroup ? 0 : labelHeight * scale);
     } else {
       dragLabelOffsetRef.current = 0;
@@ -2417,11 +2450,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const previousShelfLayoutKeyRef = useRef(shelfLayoutKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records moved rows and updates list motion after each layout-affecting commit
   useLayoutEffect(() => {
-    shiftGuardRef.current?.update();
+    fitShelvesRef.current?.();
+    for (const shiftGuard of shiftGuardsRef.current) shiftGuard.update();
     // Expanding a shelf or hiding the empty state shifts offsets even for stationary rows.
     const shelvesUnchanged = previousShelfLayoutKeyRef.current === shelfLayoutKey;
     previousShelfLayoutKeyRef.current = shelfLayoutKey;
-    listMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged);
+    for (const motion of listMotionsRef.current)
+      motion.update(listMotionPass.animate && shelvesUnchanged);
   }, [listMotionPass, shelfLayoutKey]);
   const handleThreadDragOver = (event: DragOverEvent) => {
     const target = event.over
@@ -4003,20 +4038,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 routeThreadKey={routeRowThreadKey}
                 snoozedThreadCount={snoozedThreads.length}
               >
-                <ul
-                  ref={attachTreeRef}
-                  // Presentation flattens VoiceOver's list interaction boundary while preserving descendant
-                  // controls.
-                  role="presentation"
-                  className={cn(
-                    "relative flex flex-col gap-px",
-                    sidebarListItems.length > 0 && "flex-1",
-                    actionSweep !== null && "**:pointer-events-none",
-                    // Projected rows (two boundary labels, two hints) extend the scroll range; a range that
-                    // shrinks as the target changes clamps scrollTop and flips the target under a still pointer.
-                    dragState !== null &&
-                      "after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-30 after:h-px after:content-['']",
-                  )}
+                <div
+                  ref={attachSidebarTree}
+                  className={cn("flex flex-col", sidebarListItems.length > 0 && "flex-1")}
                 >
                   {(() => {
                     const draggedOutline =
@@ -4202,7 +4226,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         onDraftContextMenu={handleDraftContextMenu}
                       />,
                     ];
+                    let shelvesStart: number | undefined;
                     for (const item of sidebarListItems) {
+                      if (
+                        shelvesStart === undefined &&
+                        item.kind === "marker" &&
+                        (item.marker === "working-header" ||
+                          item.marker === "snoozed-header" ||
+                          item.marker === "settled-header")
+                      )
+                        shelvesStart = items.length;
                       if (item.kind === "group") {
                         const outline = groupOutlines.get(item.key);
                         if (!outline) continue;
@@ -4401,7 +4434,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               key="working-shelf-header"
                               marker="working-header"
                               sticky
-                              className="top-0 mt-auto"
+                              className="top-0"
                               label={gt({ context: "sidebar section" })`Working`}
                               count={workingThreads.length}
                               toggle={{
@@ -4416,7 +4449,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarSectionHeader
                               key="snoozed-shelf-header"
                               marker="snoozed-header"
-                              className={cn(workingThreads.length === 0 && "mt-auto")}
                               label={gt({ context: "sidebar section" })`Snoozed`}
                               count={snoozedThreads.length}
                               toggle={{
@@ -4432,11 +4464,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               key="settled-shelf-header"
                               marker="settled-header"
                               sticky
-                              className={cn(
-                                // Stacks under the stuck Working header (h-8) instead of covering it.
-                                workingThreads.length > 0 ? "top-8" : "top-0",
-                                workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
-                              )}
+                              // Stacks under the stuck Working header (h-8) instead of covering it.
+                              className={workingThreads.length > 0 ? "top-8" : "top-0"}
                               label={gt({ context: "sidebar section" })`Settled`}
                               count={settledCount}
                               dragging={from !== null}
@@ -4468,45 +4497,83 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           break;
                       }
                     }
-                    return items;
-                  })()}
-                  {settledShelfExpanded && hiddenSettledCount > 0 ? (
-                    <li className="list-none">
-                      <button
-                        type="button"
-                        data-sidebar-row="settled:more"
-                        data-sidebar-parent="shelf:settled"
-                        aria-disabled={olderSettledShelf.loading}
-                        onClick={() => {
-                          if (olderSettledShelf.loading) return;
-                          olderSettledShelf.retry();
-                          // A failed page was already counted when it was first asked for.
-                          if (!olderSettledShelf.failed) showMoreSettled();
-                        }}
-                        className={REVEAL_ROW_CLASS_NAME}
+                    const shelves = items.splice(shelvesStart ?? items.length);
+                    if (settledShelfExpanded && hiddenSettledCount > 0)
+                      shelves.push(
+                        <li key="settled-more" className="list-none">
+                          <button
+                            type="button"
+                            data-sidebar-row="settled:more"
+                            data-sidebar-parent="shelf:settled"
+                            aria-disabled={olderSettledShelf.loading}
+                            onClick={() => {
+                              if (olderSettledShelf.loading) return;
+                              olderSettledShelf.retry();
+                              // A failed page was already counted when it was first asked for.
+                              if (!olderSettledShelf.failed) showMoreSettled();
+                            }}
+                            className={REVEAL_ROW_CLASS_NAME}
+                          >
+                            {/* Plus means "add", so revealing more uses a chevron. */}
+                            <ChevronDownIcon aria-hidden className="size-4 shrink-0" />
+                            {olderSettledShelf.loading
+                              ? gt`Loading`
+                              : olderSettledShelf.failed
+                                ? gt`Could not load older threads. Retry`
+                                : gt`${plural(
+                                    {
+                                      count: Math.min(
+                                        hiddenSettledCount,
+                                        THREAD_LIST_SETTLED_PAGE_COUNT,
+                                      ),
+                                    },
+                                    {
+                                      one: part`Show ${{ count: Math.min(hiddenSettledCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more`,
+                                      other: part`Show ${{ count: Math.min(hiddenSettledCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more`,
+                                    },
+                                  )}`}
+                          </button>
+                        </li>,
+                      );
+                    const listClassName = cn(
+                      "flex flex-col gap-px",
+                      actionSweep !== null && "**:pointer-events-none",
+                    );
+                    return [
+                      <ul
+                        key="list"
+                        ref={attachListMotionRef}
+                        // Presentation flattens VoiceOver's list interaction boundary while preserving
+                        // descendant controls.
+                        role="presentation"
+                        className={cn(
+                          listClassName,
+                          "relative",
+                          sidebarListItems.length > 0 && "flex-1",
+                          // Projected rows (two boundary labels, two hints) extend the scroll range; a range
+                          // that shrinks as the target changes clamps scrollTop and flips the target under a
+                          // still pointer.
+                          dragState !== null &&
+                            "after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-30 after:h-px after:content-['']",
+                        )}
                       >
-                        {/* Plus means "add", so revealing more uses a chevron. */}
-                        <ChevronDownIcon aria-hidden className="size-4 shrink-0" />
-                        {olderSettledShelf.loading
-                          ? gt`Loading`
-                          : olderSettledShelf.failed
-                            ? gt`Could not load older threads. Retry`
-                            : gt`${plural(
-                                {
-                                  count: Math.min(
-                                    hiddenSettledCount,
-                                    THREAD_LIST_SETTLED_PAGE_COUNT,
-                                  ),
-                                },
-                                {
-                                  one: part`Show ${{ count: Math.min(hiddenSettledCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more`,
-                                  other: part`Show ${{ count: Math.min(hiddenSettledCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more`,
-                                },
-                              )}`}
-                      </button>
-                    </li>
-                  ) : null}
-                </ul>
+                        {items}
+                      </ul>,
+                      shelves.length > 0 ? (
+                        <ul
+                          key="shelves"
+                          ref={attachShelvesRef}
+                          role="presentation"
+                          data-testid="sidebar-shelves"
+                          // Above the list's rows, below a row being dragged (z-20).
+                          className={cn(listClassName, "sticky bottom-0 z-15 shrink-0 bg-sidebar")}
+                        >
+                          {shelves}
+                        </ul>
+                      ) : null,
+                    ];
+                  })()}
+                </div>
               </SidebarSortableContext>
             </DndContext>
           ) : null}

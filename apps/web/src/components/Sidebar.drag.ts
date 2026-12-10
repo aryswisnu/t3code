@@ -312,24 +312,15 @@ export function createSidebarSortingStrategy(input: {
           ? fallback
           : (rect?.height ?? fallback);
     });
-    const firstShelf = items.findIndex(isShelfHeader);
-    const shelfRect = rects[firstShelf];
-    // Collapsed group members mount no row, so their rects are holes.
-    const beforeShelf = rects.slice(0, firstShelf).findLast(Boolean);
-    const lastRect = rects.findLast(Boolean);
-    let shelfSpace =
-      shelfRect && beforeShelf && lastRect && shelfRect.top > beforeShelf.bottom + 1
-        ? Math.max(
-            0,
-            lastRect.bottom - rects[0].top - heights.reduce((sum, height) => sum + height + 1, -1),
-          )
-        : 0;
+    // The shelves are their own list stuck to the bottom of the sidebar, so they start where
+    // their first header is, not after the rows above them.
+    let shelfTop = rects[items.findIndex(isShelfHeader)]?.top;
     const result = items.map(() => hidden);
     let top = rects[0].top;
     for (const [projectedIndex, item] of projected.entries()) {
-      if (isShelfHeader(item)) {
-        top += shelfSpace;
-        shelfSpace = 0;
+      if (isShelfHeader(item) && shelfTop !== undefined) {
+        top = shelfTop;
+        shelfTop = undefined;
       }
       const index = indices.get(sidebarListItemId(item));
       const rect = index === undefined ? undefined : rects[index];
