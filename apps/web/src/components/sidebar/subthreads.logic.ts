@@ -36,7 +36,7 @@ function nestingParentKey(
 }
 
 /**
- * Subagent children, and tasks linked environments run, by their parent's thread key, oldest
+ * Subagent children, and tasks linked environments run, by their parent's thread key, newest
  * first. Side chats and workflow steps open inside their parent's view, so they are left out.
  */
 export function subagentChildrenByParent<T extends SubthreadShell>(
@@ -58,7 +58,7 @@ export function subagentChildrenByParent<T extends SubthreadShell>(
   for (const siblings of byParent.values()) {
     siblings.sort(
       (left, right) =>
-        left.createdAt.localeCompare(right.createdAt) || keyOf(left).localeCompare(keyOf(right)),
+        right.createdAt.localeCompare(left.createdAt) || keyOf(left).localeCompare(keyOf(right)),
     );
   }
   return byParent;
