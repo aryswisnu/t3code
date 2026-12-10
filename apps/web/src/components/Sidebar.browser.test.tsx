@@ -59,6 +59,7 @@ import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useSidebarPendingSideChatStore } from "../sidebarPendingSideChatStore";
+import { openInSplitPane } from "../splitViewStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
@@ -78,6 +79,7 @@ vi.mock("./sidebar/SidebarThreadRow", { spy: true });
 vi.mock("../state/session", { spy: true });
 vi.mock("../state/use-orchestration-command", { spy: true });
 vi.mock("../localApi", { spy: true });
+vi.mock("../splitViewStore", { spy: true });
 vi.mock("../state/terminalSessions", { spy: true });
 vi.mock(import("../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
@@ -1314,12 +1316,10 @@ describe("sidebar subagent children", () => {
     };
     await expect.poll(() => rowOf(side)).not.toBeNull();
 
-    // Nested rows open no thread menu, so a sub-session never starts from a child row: the
-    // parent's menu is the only one shown.
-    show.mockClear();
-    await userEvent.click(rowOf(child), { button: "right" });
-    await userEvent.click(rowOf(side), { button: "right" });
-    expect(await menuIdsFor(parent, false)).toContain("new-side-chat");
+    // A sub-session never starts from a child row, which has its own short menu.
+    expect(await menuIdsFor(child)).toEqual(["copy"]);
+    expect(await menuIdsFor(side)).toEqual(["copy"]);
+    expect(await menuIdsFor(parent)).toContain("new-side-chat");
 
     // Read-only clients get no item that would fail on the server.
     vi.mocked(readEnvironmentScope).mockReturnValue(false);
@@ -1333,6 +1333,46 @@ describe("sidebar subagent children", () => {
       expect(screen.router!.state.location.pathname).toBe(`/${parent.environmentId}/${parent.id}`),
     );
     expect(useSidebarPendingSideChatStore.getState().pending).toEqual(parentRef);
+  });
+
+  it("opens a child row in split view from its context menu", async () => {
+    using stack = new DisposableStack();
+    const { parent, child, threads } = familyShells(project("active").id);
+    const parentRef = scopeThreadRef(parent.environmentId, parent.id);
+    localStorage.setItem(SUBTHREADS_KEY, JSON.stringify([scopedThreadKey(parentRef)]));
+    stack.defer(() => localStorage.removeItem(SUBTHREADS_KEY));
+    const show = vi.fn().mockResolvedValue("open-in-split");
+    vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
+    // Read-only clients may still open a split pane.
+    vi.mocked(readEnvironmentScope).mockReturnValue(false);
+    const openInSplit = vi.mocked(openInSplitPane).mockImplementation(() => {});
+    stack.defer(() => {
+      vi.mocked(readLocalApi).mockReset();
+      vi.mocked(readEnvironmentScope).mockReset();
+      openInSplit.mockReset();
+    });
+    mockSidebar(threads, parentRef);
+
+    await using screen = await render(sidebar);
+    const childRow = () =>
+      screen.container.querySelector<HTMLElement>(
+        `[data-thread-item$="${child.id}"] [data-sidebar-row]`,
+      );
+    await expect.poll(childRow).not.toBeNull();
+    await userEvent.click(childRow()!, { button: "right" });
+
+    await expect.poll(() => show.mock.calls.length).toBe(1);
+    const [items] = show.mock.calls[0]! as [
+      ReadonlyArray<{ readonly id: string; readonly disabled?: boolean }>,
+    ];
+    expect(items.map((item) => item.id)).toEqual(["open-in-split", "copy"]);
+    expect(items.some((item) => item.disabled)).toBe(false);
+    await vi.waitFor(() =>
+      expect(openInSplit).toHaveBeenCalledWith(
+        { kind: "server", threadRef: scopeThreadRef(child.environmentId, child.id) },
+        { kind: "server", threadRef: parentRef },
+      ),
+    );
   });
 });
 

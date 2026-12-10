@@ -476,3 +476,21 @@ export function buildThreadActionMenuItems(
           : item,
       );
 }
+
+/** Nested sub-session rows list under their parent, so only opening and copying apply to them. */
+const SUBTHREAD_ACTION_IDS: ReadonlySet<ThreadActionMenuId> = new Set([
+  "popout",
+  "open-in-split",
+  "copy",
+]);
+
+export function buildSubthreadActionMenuItems(
+  state: ThreadActionMenuState,
+  resolve: MessageResolver = m,
+): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
+  return buildThreadActionMenuItems(state, resolve)
+    .filter((item) => SUBTHREAD_ACTION_IDS.has(item.id))
+    .map(({ separatorBefore, ...item }, index) =>
+      index > 0 && separatorBefore !== undefined ? { ...item, separatorBefore } : item,
+    );
+}

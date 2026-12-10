@@ -205,6 +205,7 @@ import { ProjectRowActions } from "./ProjectComboboxRow";
 import {
   buildDraftActionMenuItems,
   buildGroupMenuItems,
+  buildSubthreadActionMenuItems,
   buildThreadActionMenuItems,
   canMarkLatestRunUnread,
   isThreadTriageAction,
@@ -3177,9 +3178,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         // Search results also reach threads in collapsed shelves, which are not rendered rows.
-        const thread =
+        const listedThread =
           threadByKeyRef.current.get(threadKey) ??
           searchableThreads.find((candidate) => threadShellKey(candidate) === threadKey);
+        const subthread = listedThread ? undefined : subthreads.subthreadByKey.get(threadKey);
+        const thread = listedThread ?? subthread;
         if (!thread) return;
         const threadWorkspacePath =
           thread.worktreePath ??
@@ -3215,7 +3218,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
-            buildThreadActionMenuItems({
+            (subthread ? buildSubthreadActionMenuItems : buildThreadActionMenuItems)({
               canOperate,
               canTriage: threadTriagePermitted(threadRef.environmentId),
               ...(groups ? { grouped: !!thread.group, groups } : {}),
@@ -3252,8 +3255,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               isPoppedOut: wasPoppedOut,
               canOpenInSplit:
                 routeTarget !== null &&
-                thread.lineage.relationshipToParent !== "subagent" &&
-                thread.delegatedFrom == null,
+                (subthread !== undefined ||
+                  (thread.lineage.relationshipToParent !== "subagent" &&
+                    thread.delegatedFrom == null)),
               canStartSideChat:
                 canOperate &&
                 thread.lineage.relationshipToParent !== "subagent" &&

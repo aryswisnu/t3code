@@ -1,13 +1,24 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { threadKey as threadEntityKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 
 type SubthreadShell = Pick<
   EnvironmentThreadShell,
-  "environmentId" | "id" | "lineage" | "archivedAt" | "createdAt"
+  | "environmentId"
+  | "id"
+  | "lineage"
+  | "archivedAt"
+  | "createdAt"
+  | "latestUserMessageAt"
+  | "latestRun"
+  | "updatedAt"
 > & { readonly delegatedFrom?: EnvironmentThreadShell["delegatedFrom"] | undefined };
 
 const NO_KEYS: ReadonlySet<string> = new Set();
+
+const activityMs = (thread: SubthreadShell) =>
+  Date.parse(resolveThreadActivityTimestamp(thread) ?? "") || 0;
 
 const keyOf = (thread: Pick<SubthreadShell, "environmentId" | "id">) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
@@ -37,7 +48,8 @@ function nestingParentKey(
 
 /**
  * Subagent children, side chats, and tasks linked environments run, by their parent's thread key,
- * newest first. Workflow steps open inside their run's view, so they are left out.
+ * latest activity first, by the same timestamp each row shows. Workflow steps open inside their
+ * run's view, so they are left out.
  */
 export function subagentChildrenByParent<T extends SubthreadShell>(
   threads: readonly T[],
@@ -56,7 +68,9 @@ export function subagentChildrenByParent<T extends SubthreadShell>(
   for (const siblings of byParent.values()) {
     siblings.sort(
       (left, right) =>
-        right.createdAt.localeCompare(left.createdAt) || keyOf(left).localeCompare(keyOf(right)),
+        activityMs(right) - activityMs(left) ||
+        right.createdAt.localeCompare(left.createdAt) ||
+        keyOf(left).localeCompare(keyOf(right)),
     );
   }
   return byParent;

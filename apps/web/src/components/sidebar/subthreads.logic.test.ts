@@ -13,13 +13,23 @@ const environmentId = EnvironmentId.make("local");
 function shell(
   id: string,
   parent: string | null,
-  overrides: { sideChat?: true; workflowStep?: true; archived?: true; createdAt?: string } = {},
+  overrides: {
+    sideChat?: true;
+    workflowStep?: true;
+    archived?: true;
+    createdAt?: string;
+    latestUserMessageAt?: string;
+  } = {},
 ) {
+  const createdAt = overrides.createdAt ?? "2026-01-01T00:00:00.000Z";
   return {
     environmentId,
     id: ThreadId.make(id),
     archivedAt: overrides.archived ? "2026-01-02T00:00:00.000Z" : null,
-    createdAt: overrides.createdAt ?? "2026-01-01T00:00:00.000Z",
+    createdAt,
+    updatedAt: createdAt,
+    latestUserMessageAt: overrides.latestUserMessageAt ?? null,
+    latestRun: null,
     lineage: {
       parentThreadId: parent === null ? null : ThreadId.make(parent),
       // A side chat is a fork of its parent, as thread.fork records it.
@@ -37,7 +47,29 @@ const ids = (rows: ReadonlyArray<{ readonly key: string; readonly depth: number 
   rows.map((row) => `${row.key}@${row.depth}`);
 
 describe("subagentChildrenByParent", () => {
-  it("lists subagents and side chats newest first, without workflow steps", () => {
+  it("lists the child with the latest activity first, as the row's time shows", () => {
+    const children = subagentChildrenByParent([
+      shell("root", null),
+      shell("newest-idle", "root", { createdAt: "2026-01-05T00:00:00.000Z" }),
+      shell("old-but-active", "root", {
+        createdAt: "2026-01-02T00:00:00.000Z",
+        latestUserMessageAt: "2026-01-09T00:00:00.000Z",
+      }),
+      shell("tie-late", "root", { createdAt: "2026-01-03T00:00:00.000Z" }),
+      shell("tie-early", "root", {
+        createdAt: "2026-01-01T00:00:00.000Z",
+        latestUserMessageAt: "2026-01-03T00:00:00.000Z",
+      }),
+    ]);
+    expect(children.get(key("root"))?.map((thread) => thread.id)).toEqual([
+      "old-but-active",
+      "newest-idle",
+      "tie-late",
+      "tie-early",
+    ]);
+  });
+
+  it("lists idle subagents and side chats newest first, without workflow steps", () => {
     const children = subagentChildrenByParent([
       shell("root", null),
       shell("late", "root", { createdAt: "2026-01-04T00:00:00.000Z" }),
