@@ -35,7 +35,7 @@ const ids = (rows: ReadonlyArray<{ readonly key: string; readonly depth: number 
   rows.map((row) => `${row.key}@${row.depth}`);
 
 describe("subagentChildrenByParent", () => {
-  it("lists only subagents that open on their own, oldest first", () => {
+  it("lists only subagents that open on their own, newest first", () => {
     const children = subagentChildrenByParent([
       shell("root", null),
       shell("late", "root", { createdAt: "2026-01-03T00:00:00.000Z" }),
@@ -44,7 +44,7 @@ describe("subagentChildrenByParent", () => {
       shell("step", "root", { workflowStep: true }),
       shell("archived", "root", { archived: true }),
     ]);
-    expect(children.get(key("root"))?.map((thread) => thread.id)).toEqual(["early", "late"]);
+    expect(children.get(key("root"))?.map((thread) => thread.id)).toEqual(["late", "early"]);
     expect(children.has(key("early"))).toBe(false);
   });
 });
@@ -60,14 +60,14 @@ describe("visibleSubthreads", () => {
 
   it("nests grandchildren under their own expanded parent", () => {
     expect(ids(visibleSubthreads(key("root"), children, () => true))).toEqual([
+      `${key("sibling")}@1`,
       `${key("child")}@1`,
       `${key("grandchild")}@2`,
-      `${key("sibling")}@1`,
     ]);
     // A collapsed child keeps its own children out while its parent stays open.
     expect(
       ids(visibleSubthreads(key("root"), children, (candidate) => candidate === key("root"))),
-    ).toEqual([`${key("child")}@1`, `${key("sibling")}@1`]);
+    ).toEqual([`${key("sibling")}@1`, `${key("child")}@1`]);
     expect(visibleSubthreads(key("root"), children, () => false)).toEqual([]);
   });
 
@@ -97,8 +97,8 @@ describe("tasks delegated from another environment", () => {
       listedUnder,
     );
     expect(children.get(key("orchestrator"))?.map((thread) => thread.id)).toEqual([
-      "task-a",
       "task-b",
+      "task-a",
     ]);
   });
 
