@@ -17,6 +17,8 @@ const SLOW_AFTER_MS = 1_000;
 const SLOW_MEMORY_MS = 10 * 60_000;
 /** The longest a peer request waits to connect; a queued lookup nobody asked for since is dropped. */
 const ABANDONED_AFTER_MS = 10_000;
+/** How long the worker process stays up with no lookup left to answer. */
+const WORKER_IDLE_MS = 60_000;
 
 export interface PeerNameResolver {
   /** Resolves `host` with the system resolver; rejects with its error. Never cancelled. */
@@ -42,12 +44,13 @@ export const WORKER_CONCURRENT = WORKER_THREADS / 2;
  * Resolves peer names in a process of its own. Node runs system lookups on a small pool that
  * every outbound request of a process shares, and a lookup cannot be cancelled, so names the
  * resolver does not answer would otherwise hold up requests to GitHub and everything else.
- * The worker starts with the first name and is started again if it ends.
+ * The worker starts with the first name and ends after `idleMs` with nothing to answer.
  */
 export const makeWorkerResolver = (host: {
   readonly executable: string;
   readonly isExecutable: boolean;
   readonly environment: NodeJS.ProcessEnv;
+  readonly idleMs?: number;
 }) => {
   // In a bundle import.meta.url is bin.mjs; development and tests use this source module.
   const entry = NodeURL.fileURLToPath(
@@ -61,6 +64,7 @@ export const makeWorkerResolver = (host: {
     }
   >();
   let worker: NodeChildProcess.ChildProcess | undefined;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
   // Without a worker, names resolve in this process, as they did before there was one.
   let cannotStart = false;
   let nextId = 0;
@@ -80,7 +84,9 @@ export const makeWorkerResolver = (host: {
       },
     );
     const ended = () => {
-      if (worker === started) worker = undefined;
+      // A worker retired while idle had no lookups; the ones asked since belong to its successor.
+      if (worker !== started) return;
+      worker = undefined;
       const error = Object.assign(new Error("The peer name lookup worker ended."), {
         code: "EAI_AGAIN",
       });
@@ -101,6 +107,16 @@ export const makeWorkerResolver = (host: {
         asked.delete(reply.id);
         if ("addresses" in reply) waiting?.resolve(reply.addresses);
         else waiting?.reject(Object.assign(new Error(reply.message), { code: reply.code }));
+        if (asked.size === 0 && worker === started) {
+          // @effect-diagnostics-next-line globalTimers:off -- the worker lives outside the Effect runtime.
+          idleTimer = setTimeout(() => {
+            if (asked.size > 0 || worker !== started) return;
+            worker = undefined;
+            // The worker ends once its input closes.
+            started.stdin?.end();
+          }, host.idleMs ?? WORKER_IDLE_MS);
+          idleTimer.unref?.();
+        }
       });
     }
     return started;
@@ -110,13 +126,22 @@ export const makeWorkerResolver = (host: {
     cannotStart
       ? NodeDns.promises.lookup(name, options)
       : new Promise((resolve, reject) => {
+          clearTimeout(idleTimer);
           worker ??= start();
           const request: PeerNameLookupRequest = { id: nextId++, host: name, options };
           asked.set(request.id, { resolve, reject });
           worker.stdin?.write(`${JSON.stringify(request)}\n`);
         });
 
-  return { lookup, concurrent: WORKER_CONCURRENT, close: () => void worker?.kill() };
+  return {
+    lookup,
+    concurrent: WORKER_CONCURRENT,
+    workerPid: () => worker?.pid,
+    close: () => {
+      clearTimeout(idleTimer);
+      worker?.kill();
+    },
+  };
 };
 
 type Waiter = (

@@ -145,6 +145,36 @@ it("resolves names in a worker process, which is started again after it ends", a
   }
 });
 
+it("ends the idle worker process and starts a new one for the next name", async () => {
+  const resolver = PeerNameLookup.makeWorkerResolver({
+    executable: process.execPath,
+    isExecutable: false,
+    environment: process.env,
+    idleMs: 50,
+  });
+  const exited = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  try {
+    await resolver.lookup("localhost", { all: true });
+    const first = resolver.workerPid();
+    expect(first).toBeTypeOf("number");
+    await expect
+      .poll(() => resolver.workerPid() === undefined && exited(first!), { timeout: 5_000 })
+      .toBe(true);
+    const again = await resolver.lookup("localhost", { all: true, family: 4 });
+    expect(again.map((found) => found.family)).toContain(4);
+    expect(resolver.workerPid()).not.toBe(first);
+  } finally {
+    resolver.close();
+  }
+});
+
 it("leaves a name to the proxy when the request goes through one", async () => {
   const proxy = NodeHttp.createServer((request, response) => {
     response.end(`proxied ${request.url}`);
