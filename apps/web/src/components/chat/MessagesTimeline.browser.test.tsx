@@ -50,7 +50,8 @@ import { thoughtPreviewMarkdown } from "./TimelineWorkEntryRow.logic";
 import { wordsHast } from "~/markdown/wordsHast";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { collectThreadFindRanges } from "./threadFindHighlights";
-import { __setClientSettingsForTests } from "../../hooks/useSettings";
+import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
+import { HiddenMcpSignInNoticesRow } from "../settings/HiddenMcpSignInNoticesRow";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 
@@ -2360,5 +2361,66 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
     const row = screen.container.querySelector('[data-work-entry-id="cmd-trailing-running"]');
     expect(row).not.toBeNull();
     expect(row?.textContent).toContain("git status");
+  });
+});
+
+describe("MCP sign-in notices", () => {
+  const signInNotice = (server: string) =>
+    work(`mcp-sign-in-${server}`, {
+      label: `MCP server ${server} needs a sign-in`,
+      tone: "info",
+      itemType: "system_notice",
+      structuredPayload: (
+        v2Item("system_notice", {
+          id: `mcp-sign-in-${server}`,
+          providerThreadId: "provider-thread-1",
+          message: `The ${server} MCP server needs a sign-in before Claude can use it.`,
+          mcpSignIn: { server },
+          updatedAt: DateTime.makeUnsafe(CREATED_AT),
+        }) as { item: unknown }
+      ).item,
+    });
+
+  it("hides a server's notice after Hide while other servers' notices stay", async () => {
+    const before = getClientSettings();
+    __setClientSettingsForTests({ ...before, hiddenMcpSignInServers: [] });
+    onTestFinished(() => __setClientSettingsForTests(before));
+    const screen = await renderTimeline([
+      signInNotice("plugin:design:figma"),
+      signInNotice("plugin:design:linear"),
+    ]);
+    await vi.waitFor(() => expect(screen.text()).toContain("plugin:design:figma"));
+
+    await click(screen.button("Hide sign-in notices for plugin:design:figma"));
+
+    await vi.waitFor(() => {
+      expect(screen.text()).not.toContain("plugin:design:figma");
+      expect(screen.text()).toContain("plugin:design:linear");
+    });
+    expect(getClientSettings().hiddenMcpSignInServers).toEqual(["plugin:design:figma"]);
+  });
+
+  it("shows a hidden server's notice again after Show again in Settings", async () => {
+    const before = getClientSettings();
+    __setClientSettingsForTests({
+      ...before,
+      hiddenMcpSignInServers: ["plugin:design:figma"],
+    });
+    onTestFinished(() => __setClientSettingsForTests(before));
+    const timeline = await renderTimeline([
+      signInNotice("plugin:design:figma"),
+      signInNotice("plugin:design:linear"),
+    ]);
+    await vi.waitFor(() => expect(timeline.text()).toContain("plugin:design:linear"));
+    expect(timeline.text()).not.toContain("plugin:design:figma");
+
+    const settings = await renderElement(<HiddenMcpSignInNoticesRow />);
+    expect(settings.text()).toContain("plugin:design:figma");
+    await click(settings.button("Show sign-in notices for plugin:design:figma again"));
+
+    await vi.waitFor(() => {
+      expect(timeline.text()).toContain("plugin:design:figma");
+      expect(settings.text()).toContain("No hidden notices.");
+    });
   });
 });

@@ -7,6 +7,7 @@ import { formatEnvironmentQueryError } from "../../state/query";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { InlineButton } from "../ui/button";
+import { setMcpSignInNoticeHidden } from "./hiddenMcpSignIns";
 import { useMcpSignInDialog } from "./McpSignInDialog";
 
 const stopRowToggle = (event: KeyboardEvent<HTMLElement>) => event.stopPropagation();
@@ -52,11 +53,9 @@ export function McpSignInAction({
         : { ok: true, value: result.value };
     },
   });
-  if (!allowed) return null;
-
   return (
     <>
-      {signedIn ? (
+      {!allowed ? null : signedIn ? (
         <span className="shrink-0 text-sm text-success-foreground">
           <T>Signed in</T>
         </span>
@@ -72,6 +71,17 @@ export function McpSignInAction({
           <T>Sign in</T>
         </InlineButton>
       )}
+      <InlineButton
+        tone="muted"
+        aria-label={gt`Hide sign-in notices for ${{ server }}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          void setMcpSignInNoticeHidden(server, true);
+        }}
+        onKeyDown={stopRowToggle}
+      >
+        <T>Hide</T>
+      </InlineButton>
       {dialog}
     </>
   );
