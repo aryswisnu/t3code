@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  isBundledAcpIcon,
   officialAcpRegistryIconUrlForAgentId,
   resolveOfficialAcpRegistryIconUrl,
 } from "./AcpRegistryIcon";
@@ -44,5 +45,14 @@ describe("ACP Registry icon cache", () => {
       "https://cdn.agentclientprotocol.com/registry/v1/latest/kilo.svg",
     );
     expect(officialAcpRegistryIconUrlForAgentId("../kilo")).toBeNull();
+  });
+});
+
+describe("bundled ACP icons", () => {
+  it("accepts only known bundled names and never loosens the CDN check", () => {
+    expect(isBundledAcpIcon("bundled:thinking-machines")).toBe(true);
+    expect(isBundledAcpIcon("bundled:unknown")).toBe(false);
+    expect(isBundledAcpIcon("https://example.com/x.svg")).toBe(false);
+    expect(resolveOfficialAcpRegistryIconUrl("bundled:thinking-machines")).toBeNull();
   });
 });

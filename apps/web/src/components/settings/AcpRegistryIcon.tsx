@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useId, useState } from "react";
+import { type ReactElement, useId, useState } from "react";
 import {
   resolveOfficialAcpRegistryIconUrl,
   officialAcpRegistryIconUrlForAgentId,
@@ -15,6 +15,23 @@ const MAX_ICON_BYTES = 512 * 1_024;
 const inFlightIcons = new Map<string, Promise<Blob>>();
 
 export { officialAcpRegistryIconUrlForAgentId, resolveOfficialAcpRegistryIconUrl };
+
+// Brands with no ACP Registry entry; an instance opts in with config.registryIconUrl "bundled:<name>".
+const BUNDLED_ICON_PREFIX = "bundled:";
+const BUNDLED_ICONS: Readonly<Record<string, (props: { className?: string }) => ReactElement>> = {
+  "thinking-machines": ({ className }) => (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden>
+      <rect x="4" y="4" width="16" height="16" rx="3.5" />
+    </svg>
+  ),
+};
+
+export function isBundledAcpIcon(icon: string | null | undefined): icon is string {
+  return Boolean(
+    icon?.startsWith(BUNDLED_ICON_PREFIX) &&
+    icon.slice(BUNDLED_ICON_PREFIX.length) in BUNDLED_ICONS,
+  );
+}
 
 async function checkedIconBlob(response: Response): Promise<Blob> {
   if (!response.ok || response.redirected) throw new Error("ACP registry icon request failed.");
@@ -118,6 +135,22 @@ export function AcpRegistryAgentIcon({
     readonly status: "loaded" | "failed";
   } | null>(null);
   const status = source !== null && image?.source === source ? image.status : "loading";
+  const Bundled = isBundledAcpIcon(icon)
+    ? BUNDLED_ICONS[icon.slice(BUNDLED_ICON_PREFIX.length)]
+    : null;
+  if (Bundled) {
+    return (
+      <span
+        aria-hidden
+        className={cn(
+          "relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground",
+          className,
+        )}
+      >
+        <Bundled className="size-full" />
+      </span>
+    );
+  }
 
   return (
     <span
