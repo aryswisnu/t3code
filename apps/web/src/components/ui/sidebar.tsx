@@ -823,12 +823,13 @@ function SidebarContent({
     <>
       {fixedHeader ? <div className="w-full shrink-0">{fixedHeader}</div> : null}
       <ScrollArea
-        hideScrollbars
         scrollFade
         scrollFadePadding={false}
         // Rows provide keyboard access; exclude the viewport from tab order to flatten VoiceOver's WebKit
         // interaction boundary.
         viewportTabIndex={-1}
+        // Base UI sets the track's bottom inline; content stuck to the bottom sets the variable.
+        verticalScrollbarClassName="bottom-[var(--sidebar-scrollbar-bottom,0px)]!"
         className="h-auto min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]]:[--fade-size:0.75rem]"
       >
         <div

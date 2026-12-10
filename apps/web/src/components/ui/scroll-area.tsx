@@ -31,6 +31,7 @@ function ScrollArea({
   radius = "inherit",
   viewportTabIndex,
   focusRing = true,
+  verticalScrollbarClassName,
   ...props
 }: ScrollAreaPrimitive.Root.Props & {
   scrollFade?: boolean;
@@ -47,6 +48,7 @@ function ScrollArea({
    * lands on something it cannot show; a click still focuses it.
    */
   focusRing?: boolean;
+  verticalScrollbarClassName?: string;
 }) {
   return (
     <ScrollAreaPrimitive.Root
@@ -89,7 +91,7 @@ function ScrollArea({
       </ScrollAreaPrimitive.Viewport>
       {!hideScrollbars && (
         <>
-          <ScrollBar orientation="vertical" />
+          <ScrollBar orientation="vertical" className={verticalScrollbarClassName} />
           <ScrollBar orientation="horizontal" />
           <ScrollAreaPrimitive.Corner data-slot="scroll-area-corner" />
         </>
