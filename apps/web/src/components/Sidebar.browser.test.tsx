@@ -20,6 +20,7 @@ import {
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
   IssueTrackerKind,
+  type LocalApi,
   ProjectId,
   ProviderInstanceId,
   RunId,
@@ -42,6 +43,7 @@ import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
+import { readLocalApi } from "../localApi";
 import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
@@ -56,6 +58,7 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
+import { useSidebarPendingSideChatStore } from "../sidebarPendingSideChatStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
@@ -1230,6 +1233,106 @@ describe("sidebar subagent children", () => {
     await vi.waitFor(() =>
       expect(screen.router!.state.location.pathname).toBe(`/${miniId}/${task.id}`),
     );
+  });
+
+  function sideChatOf(parent: EnvironmentThreadShell) {
+    return makeThreadFixture({
+      environmentId: parent.environmentId,
+      id: ThreadId.make("thread-side"),
+      projectId: parent.projectId,
+      title: "Side chat",
+      lineage: {
+        rootThreadId: parent.id,
+        parentThreadId: parent.id,
+        relationshipToParent: "fork",
+        sideChat: true,
+      },
+    });
+  }
+
+  it("lists a side chat once, nested under the thread it forked", async () => {
+    localStorage.removeItem(SUBTHREADS_KEY);
+    const { parent, threads } = familyShells(project("active").id);
+    const side = sideChatOf(parent);
+    mockSidebar([...threads, side], null);
+
+    await using screen = await render(sidebar);
+    const sideRows = () =>
+      screen.container.querySelectorAll<HTMLElement>(
+        `[data-thread-item$="${side.id}"] [data-sidebar-row]`,
+      );
+    const toggle = screen.getByRole("button", { name: "2 sub sessions" });
+    // Collapsed, the side chat has no row of its own in the thread list.
+    expect(sideRows()).toHaveLength(0);
+
+    await userEvent.click(toggle);
+    await expect.poll(() => sideRows().length).toBe(1);
+    const list = document.getElementById(toggle.element().getAttribute("aria-controls")!);
+    expect(list?.contains(sideRows()[0]!)).toBe(true);
+    localStorage.removeItem(SUBTHREADS_KEY);
+  });
+
+  it("offers a new sub-session on a parent row only, and starts it from that thread", async () => {
+    using stack = new DisposableStack();
+    const { parent, child, threads } = familyShells(project("active").id);
+    const side = sideChatOf(parent);
+    const parentRef = scopeThreadRef(parent.environmentId, parent.id);
+    localStorage.setItem(SUBTHREADS_KEY, JSON.stringify([scopedThreadKey(parentRef)]));
+    stack.defer(() => localStorage.removeItem(SUBTHREADS_KEY));
+    const show = vi.fn().mockResolvedValue(null);
+    vi.mocked(readLocalApi).mockReturnValue({ contextMenu: { show } } as unknown as LocalApi);
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          parent.environmentId,
+          {
+            environment: { capabilities: { sideChats: true } },
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    stack.defer(() => {
+      vi.mocked(readLocalApi).mockReset();
+      vi.mocked(readEnvironmentScope).mockReset();
+      vi.mocked(useServerConfigs).mockReset();
+      useSidebarPendingSideChatStore.setState({ pending: null });
+    });
+    mockSidebar([...threads, side], null);
+
+    await using screen = await render(sidebar, { router: "/" });
+    const rowOf = (thread: EnvironmentThreadShell) =>
+      screen.container.querySelector<HTMLElement>(
+        `[data-thread-item$="${thread.id}"] [data-sidebar-row]`,
+      )!;
+    const menuIdsFor = async (thread: EnvironmentThreadShell, clear = true) => {
+      if (clear) show.mockClear();
+      await userEvent.click(rowOf(thread), { button: "right" });
+      await expect.poll(() => show.mock.calls.length).toBe(1);
+      const [items] = show.mock.calls[0]! as [ReadonlyArray<{ readonly id: string }>];
+      return items.map((item) => item.id);
+    };
+    await expect.poll(() => rowOf(side)).not.toBeNull();
+
+    // Nested rows open no thread menu, so a sub-session never starts from a child row: the
+    // parent's menu is the only one shown.
+    show.mockClear();
+    await userEvent.click(rowOf(child), { button: "right" });
+    await userEvent.click(rowOf(side), { button: "right" });
+    expect(await menuIdsFor(parent, false)).toContain("new-side-chat");
+
+    // Read-only clients get no item that would fail on the server.
+    vi.mocked(readEnvironmentScope).mockReturnValue(false);
+    expect(await menuIdsFor(parent)).not.toContain("new-side-chat");
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+
+    show.mockResolvedValueOnce("new-side-chat");
+    expect(await menuIdsFor(parent)).toContain("new-side-chat");
+    // The chat view of that thread starts the side chat, as its own side chat button does.
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.pathname).toBe(`/${parent.environmentId}/${parent.id}`),
+    );
+    expect(useSidebarPendingSideChatStore.getState().pending).toEqual(parentRef);
   });
 });
 

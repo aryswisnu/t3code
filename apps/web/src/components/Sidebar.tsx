@@ -121,6 +121,7 @@ import { isMacPlatform } from "~/lib/utils";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
+import { useSidebarPendingSideChatStore } from "../sidebarPendingSideChatStore";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
 import {
   buildProjectGroups,
@@ -3208,13 +3209,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const groups = joinableGroups([thread]);
         // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
         const wasPoppedOut = isThreadPoppedOut(threadRef);
+        const canOperate = readEnvironmentScope(
+          threadRef.environmentId,
+          AuthOrchestrationOperateScope,
+        );
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
             buildThreadActionMenuItems({
-              canOperate: readEnvironmentScope(
-                threadRef.environmentId,
-                AuthOrchestrationOperateScope,
-              ),
+              canOperate,
               canTriage: threadTriagePermitted(threadRef.environmentId),
               ...(groups ? { grouped: !!thread.group, groups } : {}),
               branch: thread.branch ?? null,
@@ -3248,6 +3250,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               canRename: !fromSearch,
               canPopout: threadPopoutWindowsEnabled && threadPopoutsSupported,
               isPoppedOut: wasPoppedOut,
+              canOpenInSplit:
+                routeTarget !== null &&
+                thread.lineage.relationshipToParent !== "subagent" &&
+                thread.delegatedFrom == null,
+              canStartSideChat:
+                canOperate &&
+                thread.lineage.relationshipToParent !== "subagent" &&
+                thread.lineage.sideChat !== true &&
+                thread.delegatedFrom == null &&
+                serverConfigs.get(thread.environmentId)?.environment.capabilities.sideChats ===
+                  true,
               supports: {
                 settlement: configLoaded,
                 autoSettleOptOut: supportsAutoSettleOptOut,
@@ -3333,6 +3346,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "popout":
             if (wasPoppedOut) closeThreadPopout(threadRef);
             else void openThreadPopout(threadRef);
+            return;
+          case "open-in-split":
+            if (routeTarget !== null) openInSplitPane({ kind: "server", threadRef }, routeTarget);
+            return;
+          case "new-side-chat":
+            useSidebarPendingSideChatStore.getState().requestSideChat(threadRef);
+            void navigateToThread(threadRef);
             return;
           case "settle":
             attemptSettle(threadRef);

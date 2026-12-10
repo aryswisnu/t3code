@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { buildThreadActionMenuItems, type ThreadActionMenuState } from "./threadActionMenu.logic";
+import {
+  buildThreadActionMenuItems,
+  threadActionRequiresOperate,
+  type ThreadActionMenuState,
+} from "./threadActionMenu.logic";
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
@@ -76,5 +80,35 @@ describe("buildThreadActionMenuItems", () => {
     expect(items.find((item) => item.id === "archive")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
+  });
+
+  it("offers split view only where the caller allows it, after the window actions", () => {
+    const ids = (state: ThreadActionMenuState) =>
+      buildThreadActionMenuItems(state).map((item) => item.id);
+    expect(ids(baseState)).not.toContain("open-in-split");
+    expect(
+      ids({ ...baseState, canPopout: true, canOpenInSplit: true, branch: "main" }).slice(0, 3),
+    ).toEqual(["popout", "open-in-split", "new-thread-on-branch"]);
+  });
+
+  it("offers a new sub-session only where the caller allows it, after split view", () => {
+    const ids = (state: ThreadActionMenuState) =>
+      buildThreadActionMenuItems(state).map((item) => item.id);
+    expect(ids(baseState)).not.toContain("new-side-chat");
+    expect(ids({ ...baseState, canOpenInSplit: true, canStartSideChat: true }).slice(0, 2)).toEqual(
+      ["open-in-split", "new-side-chat"],
+    );
+    // Starting a side chat forks the thread on the server.
+    expect(threadActionRequiresOperate("new-side-chat")).toBe(true);
+  });
+
+  it("lets read-only clients open a split pane", () => {
+    expect(threadActionRequiresOperate("open-in-split")).toBe(false);
+    const item = buildThreadActionMenuItems({
+      ...baseState,
+      canOperate: false,
+      canOpenInSplit: true,
+    }).find((candidate) => candidate.id === "open-in-split");
+    expect(item?.disabled).toBeFalsy();
   });
 });
