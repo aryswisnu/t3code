@@ -926,13 +926,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     wokeAtDate !== null &&
     (lastVisitedDate === null || lastVisitedDate < wokeAtDate) &&
     thread.settledOverride !== "settled";
-  const shouldRecede = shouldRecedeThreadListRow({
-    status,
-    isUnread,
-    isWoke,
-    isActive: props.isActive,
-    isSelected,
-  });
+  // A working sub session stands out from its finished siblings instead of receding.
+  const isWorkingSubsession =
+    variant === "slim" && (status === "preparing" || status === "working");
+  const shouldRecede =
+    !isWorkingSubsession &&
+    shouldRecedeThreadListRow({
+      status,
+      isUnread,
+      isWoke,
+      isActive: props.isActive,
+      isSelected,
+    });
   const runStatus =
     status === "preparing" || status === "working"
       ? {
@@ -1283,7 +1288,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 "truncate group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
                 shouldRecede
                   ? "text-secondary-label"
-                  : props.isActive || isWoke || status === "input" || status === "request"
+                  : props.isActive ||
+                      isWoke ||
+                      isWorkingSubsession ||
+                      status === "input" ||
+                      status === "request"
                     ? "text-foreground"
                     : isUnread
                       ? "text-muted-foreground"
@@ -1969,16 +1978,23 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         </>
                       }
                     />
-                  ) : inFolder && topStatus ? (
-                    // Folder rows have no status line, so the status takes the time slot.
+                  ) : (inFolder || variant === "slim") && topStatus ? (
+                    // Folder and slim rows have no status line, so the status takes the time slot.
                     // Outline rows keep the room for the title and show the icon alone.
                     <span
+                      data-testid={isWorkingSubsession ? "sidebar-row-working" : undefined}
                       className={cn(
                         "inline-flex items-center gap-1 text-xs font-medium",
                         topStatus.className,
                       )}
                     >
-                      <TopStatusIcon icon={topStatus.icon} className="size-3" />
+                      <TopStatusIcon
+                        icon={topStatus.icon}
+                        className={cn(
+                          "size-3",
+                          isWorkingSubsession && "motion-safe:animate-status-pulse",
+                        )}
+                      />
                       {outline ? null : topStatus.label}
                     </span>
                   ) : outline ? null : (

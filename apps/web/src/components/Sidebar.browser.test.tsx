@@ -1190,6 +1190,51 @@ describe("sidebar subagent children", () => {
     expect(localStorage.getItem(SUBTHREADS_KEY)).toBeNull();
   });
 
+  it("marks a working sub session on its row and on the collapsed toggle, but not a finished one", async () => {
+    localStorage.removeItem(SUBTHREADS_KEY);
+    const { parent, child, threads } = familyShells(project("active").id);
+    const working = makeThreadFixture({
+      environmentId: parent.environmentId,
+      id: ThreadId.make("thread-child-working"),
+      projectId: parent.projectId,
+      title: "Working child",
+      lineage: {
+        rootThreadId: parent.id,
+        parentThreadId: parent.id,
+        relationshipToParent: "subagent",
+      },
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("run-child"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "codex",
+        lastError: null,
+        updatedAt: "2026-06-20T00:05:00.000Z",
+      },
+    });
+    mockSidebar([...threads, working], null);
+
+    await using screen = await render(sidebar);
+    const toggle = screen.getByRole("button", { name: /^2 sub sessions/ });
+    await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
+    // Collapsed, the toggle still tells that one child is working.
+    expect(
+      toggle.element().querySelector('[role="img"][aria-label="1 sub session running"]'),
+    ).not.toBeNull();
+
+    await userEvent.click(toggle);
+    const indicatorIn = (id: string) =>
+      screen.container.querySelector<HTMLElement>(
+        `[data-thread-item$="${id}"] [data-testid="sidebar-row-working"]`,
+      );
+    await expect.poll(() => indicatorIn(working.id)?.textContent).toContain("Working");
+    expect(
+      screen.container.querySelector(`[data-thread-item$="${child.id}"] [data-sidebar-row]`),
+    ).not.toBeNull();
+    expect(indicatorIn(child.id)).toBeNull();
+    localStorage.removeItem(SUBTHREADS_KEY);
+  });
+
   it("nests a task another environment runs for its orchestrator, labelled with that machine", async () => {
     using stack = new DisposableStack();
     localStorage.removeItem(SUBTHREADS_KEY);
