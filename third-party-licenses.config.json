@@ -810,6 +810,18 @@
       "name": "iobuffer",
       "license": "MIT",
       "sourceUrl": "https://github.com/image-js/iobuffer"
+    },
+    {
+      "bundles": ["desktop", "mobile", "web"],
+      "license": "MIT",
+      "name": "Claude VSCode Theme (Claude Dark palette)",
+      "sourceUrl": "https://open-vsx.org/extension/alvinunreal/claude-vscode-theme",
+      "generatedNotices": [
+        {
+          "licenseId": "MIT",
+          "copyrights": ["Copyright (c) 2024 Claude Theme"]
+        }
+      ]
     }
   ]
 }
