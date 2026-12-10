@@ -1,4 +1,5 @@
 import appCss from "../index.css?inline";
+import { RegistryContext } from "@effect/atom-react";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -22,14 +23,17 @@ import {
   IssueTrackerKind,
   type LocalApi,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   RunId,
+  type ServerProvider,
+  type ServerSettings,
   ThreadId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { useState } from "react";
@@ -60,6 +64,7 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useSidebarPendingSideChatStore } from "../sidebarPendingSideChatStore";
 import { openInSplitPane } from "../splitViewStore";
+import * as providerInstances from "../providerInstances";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
@@ -81,6 +86,7 @@ vi.mock("../state/use-orchestration-command", { spy: true });
 vi.mock("../localApi", { spy: true });
 vi.mock("../splitViewStore", { spy: true });
 vi.mock("../state/terminalSessions", { spy: true });
+vi.mock("../providerInstances", { spy: true });
 vi.mock(import("../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
@@ -1810,5 +1816,131 @@ describe("sidebar shelves", () => {
         .toBe(true);
       await release();
     }
+  });
+});
+
+describe("sidebar provider icons", () => {
+  function acpProvider(instanceId: string, displayName: string): ServerProvider {
+    return {
+      instanceId: ProviderInstanceId.make(instanceId),
+      driver: ProviderDriverKind.make("acpRegistry"),
+      displayName,
+      enabled: true,
+      installed: true,
+      version: "1.0.0",
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00.000Z",
+      models: [],
+      slashCommands: [],
+      skills: [],
+    };
+  }
+
+  // Two-letter initials are wider than the 14px card icon, so they hid the logo under them.
+  it("shows an ACP Registry instance's own logo with its accent as a dot, not initials", async () => {
+    using stack = new DisposableStack();
+    stack.use(
+      stubGlobal(
+        "fetch",
+        vi.fn(
+          async () =>
+            new Response(
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>',
+              {
+                headers: { "content-type": "image/svg+xml" },
+              },
+            ),
+        ),
+      ),
+    );
+    const settings = {
+      providerInstances: {
+        acpRegistry_local_qwen: {
+          driver: "acpRegistry",
+          displayName: "Qwen4 Uncensored (Local)",
+          accentColor: "#22c55e",
+          config: { source: "registry", agentId: "qwen-code" },
+        },
+        acpRegistry_local_inkling: {
+          driver: "acpRegistry",
+          displayName: "Inkling 2 Mini (Local)",
+          config: {
+            source: "registry",
+            agentId: "qwen-code",
+            registryIconUrl: "bundled:thinking-machines",
+          },
+        },
+      },
+      projectSettingsOverrides: {},
+    } as unknown as Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">;
+    const providers = [
+      {
+        ...acpProvider("acpRegistry_local_qwen", "Qwen4 Uncensored (Local)"),
+        accentColor: "#22c55e",
+      },
+      acpProvider("acpRegistry_local_inkling", "Inkling 2 Mini (Local)"),
+    ];
+    const { deriveProviderEntriesByEnvironment } =
+      await vi.importActual<typeof providerInstances>("../providerInstances");
+    vi.mocked(providerInstances.deriveProviderEntriesByEnvironment).mockImplementation(() =>
+      deriveProviderEntriesByEnvironment([["local", providers, settings]]),
+    );
+    stack.defer(() =>
+      vi.mocked(providerInstances.deriveProviderEntriesByEnvironment).mockRestore(),
+    );
+    const activeProject = project("active");
+    const onInstance = (id: string, instanceId: string) =>
+      makeThreadFixture({
+        environmentId: activeProject.environmentId,
+        id: ThreadId.make(id),
+        projectId: activeProject.id,
+        title: id,
+        modelSelection: { instanceId: ProviderInstanceId.make(instanceId), model: "qwen" },
+      });
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      onInstance("thread-qwen", "acpRegistry_local_qwen"),
+      onInstance("thread-inkling", "acpRegistry_local_inkling"),
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: {
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+      },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    // A fresh registry, so the provider entries derive from this test's providers.
+    await using screen = await render(
+      <RegistryContext.Provider value={AtomRegistry.make()}>
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>
+      </RegistryContext.Provider>,
+    );
+    const card = (threadId: string) =>
+      screen.container.querySelector<HTMLElement>(
+        `[data-thread-item$="${threadId}"] [data-testid=sidebar-row-card]`,
+      )!;
+    await expect.element(screen.getByText("thread-qwen").first()).toBeVisible();
+
+    const qwenIcon = card("thread-qwen").querySelector<HTMLElement>(
+      '[data-provider-accent-color="#22c55e"]',
+    );
+    expect(qwenIcon, "qwen provider icon").not.toBeNull();
+    await expect.poll(() => qwenIcon!.querySelector("img")?.complete).toBe(true);
+    expect(qwenIcon!.textContent).toBe("");
+    // The accent still marks the instance, as a dot in the accent color.
+    expect(qwenIcon!.querySelector(".bg-\\(--provider-accent\\)")).not.toBeNull();
+
+    const inklingCard = card("thread-inkling");
+    expect(inklingCard.querySelector('svg rect[rx="3.5"]'), "bundled icon").not.toBeNull();
+    expect(inklingCard.textContent).not.toContain("I2");
   });
 });
