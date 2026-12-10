@@ -26,6 +26,10 @@
     "./server/AcpRegistryRuntimeCoordinator": {
       "types": "./src/server/AcpRegistryRuntimeCoordinator.ts",
       "import": "./src/server/AcpRegistryRuntimeCoordinator.ts"
+    },
+    "./server/qwenAcp": {
+      "types": "./src/server/qwenAcp.ts",
+      "import": "./src/server/qwenAcp.ts"
     }
   },
   "scripts": {

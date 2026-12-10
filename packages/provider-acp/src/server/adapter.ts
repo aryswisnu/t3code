@@ -827,6 +827,13 @@ export interface AcpAdapterV2Flavor {
    * leaves usage semantics open, so this stays unset until proven live.
    */
   readonly reportsPerTurnPromptUsage?: boolean;
+  /**
+   * Token counts the agent reports per model reply in a root-session update, for agents whose
+   * PromptResponse carries none. The turn sums them like prompt usage.
+   */
+  readonly extractReplyUsage?: (
+    notification: EffectAcpSchema.SessionNotification,
+  ) => EffectAcpSchema.Usage | undefined;
   /** Antigravity 1.5+ usage: inputTokens leaves out cachedReadTokens, while outputTokens already includes thoughtTokens. */
   readonly geminiPromptUsage?: boolean;
   /**
@@ -7684,6 +7691,17 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           )
             return;
           yield* projectExtractedContextUsage(notification, true);
+          if (
+            flavor.extractReplyUsage !== undefined &&
+            context !== null &&
+            !context.finalized &&
+            context.nativeThreadId === notification.sessionId
+          ) {
+            context.promptUsage = addAcpUsage(
+              context.promptUsage,
+              flavor.extractReplyUsage(notification),
+            );
+          }
           if (yield* projectAgentTerminalUpdate(notification, context)) return;
           if (yield* projectDetachedBackgroundCommand(notification, context)) return;
           if (context !== null && (yield* projectDetachedUnawaitedTool(notification, context))) {
@@ -10474,8 +10492,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           ...(status === "running" || status === "pending"
             ? {}
             : {
-                // The prompt tap only captures usage for flavors that declared
-                // per-turn counters, so undeclared agents stay unavailable here.
+                // Only flavors that declared per-turn counters or reply usage capture
+                // usage, so undeclared agents stay unavailable here.
                 turnTokenUsage: acpPerTurnPromptUsage(
                   context.promptUsage,
                   context.subagents.size > 0,
@@ -11650,10 +11668,18 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     Effect.map(Option.flatten),
                   )
                 : Option.none<ReadonlySet<string>>();
+            // Qwen Code names its compaction command `compress`.
+            const compressesInstead = Option.exists(
+              sessionCommandNames,
+              (names) => !names.has("compact") && names.has("compress"),
+            );
             if (
               isCompactionMessage(turnInput.message) &&
               ((flavor.compactViaAdvertisedCommand === true &&
-                !Option.exists(sessionCommandNames, (names) => names.has("compact"))) ||
+                !Option.exists(
+                  sessionCommandNames,
+                  (names) => names.has("compact") || names.has("compress"),
+                )) ||
                 (flavor.compactSession !== undefined &&
                   (compactionSetup === null ||
                     !flavor.compactSession.supported(compactionSetup.initializeResult))))
@@ -11698,7 +11724,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             );
             const promptParts = isContinuationTurn
               ? null
-              : yield* resolvePromptParts(turnInput, requestedSessionId);
+              : yield* resolvePromptParts(
+                  compressesInstead
+                    ? { ...turnInput, message: { ...turnInput.message, text: "/compress" } }
+                    : turnInput,
+                  requestedSessionId,
+                );
             const startedAt = yield* DateTime.now;
             const nativeTurnId = `${requestedSessionId}:turn:${turnInput.providerTurnOrdinal}`;
             const providerTurnId = deriveProviderTurnId(nativeTurnId);

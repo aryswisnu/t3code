@@ -11,6 +11,7 @@ import {
   makeAcpRegistryAdapterV2,
 } from "@t3tools/provider-acp-registry/testing";
 import { AcpRegistrySettings } from "@t3tools/provider-acp-registry/settings";
+import { extractQwenReplyUsage } from "@t3tools/provider-acp-registry/server/qwenAcp";
 import { AcpRegistryCatalog } from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
 import {
   decodeAcpReplayTranscript,
@@ -1156,6 +1157,131 @@ describe("AcpAdapterV2", () => {
         outputTokens: 30,
       });
       assert.equal(promptOrdinal, 2, "continuation turn must not dispatch session/prompt");
+    }).pipe(Effect.provide(layerTest)),
+  );
+  it.live("sums the usage Qwen Code reports per model reply into the turn", () =>
+    Effect.gen(function* () {
+      const instanceId = ProviderInstanceId.make("acp-test-qwen-reply-usage");
+      const threadId = ThreadId.make("thread-acp-qwen-reply-usage");
+      type Runtime = AcpSessionRuntime.AcpSessionRuntime["Service"];
+      let sessionUpdate: Parameters<Runtime["handleSessionUpdate"]>[0] | undefined;
+      // Qwen Code 0.29.7 sends these per model reply, and no usage in the PromptResponse.
+      const replyUsage = (usage: Record<string, number>, meta: Record<string, unknown> = {}) =>
+        ({
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "" },
+          _meta: { usage, durationMs: 900, ...meta },
+        }) as const;
+      const updates: ReadonlyArray<EffectAcpSchema.SessionUpdate> = [
+        replyUsage({
+          inputTokens: 1000,
+          outputTokens: 40,
+          totalTokens: 1040,
+          cachedReadTokens: 800,
+        }),
+        { sessionUpdate: "usage_update", used: 1000, size: 32000 },
+        replyUsage(
+          { inputTokens: 500, outputTokens: 500, totalTokens: 1000 },
+          { parentToolCallId: "task-1", subagentType: "general-purpose" },
+        ),
+        replyUsage({
+          inputTokens: 1200,
+          outputTokens: 60,
+          totalTokens: 1260,
+          thoughtTokens: 20,
+          cachedReadTokens: 1000,
+        }),
+        { sessionUpdate: "usage_update", used: 1200, size: 32000 },
+      ];
+      const adapter = yield* makeAcpAdapterV2({
+        instanceId,
+        selfInvocation: yield* resolveSelfInvocation(),
+        flavor: {
+          driver: ACP_TEST_DRIVER,
+          capabilities: AcpProviderCapabilitiesV2,
+          extractReplyUsage: extractQwenReplyUsage,
+          makeRuntime: makeMockRuntime({
+            childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+            mockAgentPath: yield* bundledMockAgentPath,
+            wrapRuntime: (runtime) => ({
+              ...runtime,
+              handleSessionUpdate: (next) =>
+                Effect.sync(() => {
+                  sessionUpdate = next;
+                }).pipe(Effect.andThen(runtime.handleSessionUpdate(next))),
+              prompt: (payload, options) =>
+                runtime.prompt(payload, options).pipe(
+                  Effect.tap(() => runtime.drainEvents),
+                  Effect.tap(() =>
+                    Effect.forEach(
+                      updates,
+                      (update) => sessionUpdate!({ sessionId: "mock-session-1", update }),
+                      {
+                        discard: true,
+                      },
+                    ),
+                  ),
+                ),
+            }),
+          }),
+        },
+      });
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: process.cwd(),
+      });
+      const modelSelection = { instanceId, model: "default" } as const;
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-acp-qwen-reply-usage"),
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy,
+      });
+      yield* runtime.startTurn(
+        makeTurnInput({
+          threadId,
+          providerThread,
+          instanceId,
+          runtimePolicy,
+          now: yield* DateTime.now,
+        }),
+      );
+      const events = Array.from(
+        yield* runtime.events.pipe(
+          Stream.takeUntil((event) => event.type === "turn.terminal"),
+          Stream.runCollect,
+        ),
+      );
+      const completed = events.find(
+        (event) =>
+          event.type === "provider_turn.updated" && event.providerTurn.status === "completed",
+      );
+      assert.deepEqual(
+        completed?.type === "provider_turn.updated" ? completed.providerTurn.turnTokenUsage : null,
+        {
+          usageScope: "main_agent",
+          usageStatus: "complete",
+          hasSubagents: false,
+          inputTokens: 2200,
+          outputTokens: 100,
+          cachedInputTokens: 1800,
+          reasoningTokens: 20,
+        },
+      );
+      const contextUsage = events
+        .flatMap((event) =>
+          event.type === "provider_thread.updated" && event.providerThread.contextUsage != null
+            ? [event.providerThread.contextUsage]
+            : [],
+        )
+        .at(-1);
+      assert.deepEqual(contextUsage, { usedTokens: 1200, maxTokens: 32000 });
     }).pipe(Effect.provide(layerTest)),
   );
   it.live("fails an end_turn the outcome check rejects and restarts before the next turn", () =>
@@ -2696,6 +2822,32 @@ describe("AcpAdapterV2", () => {
             event.turnItem.status === "completed",
         ),
         1,
+      );
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live.each([
+    { commands: "compress,plan", sent: "/compress" },
+    { commands: "compact,compress", sent: "/compact" },
+  ])("compacts through an advertised compress command ($commands)", ({ commands, sent }) =>
+    Effect.gen(function* () {
+      const harness = yield* makeAdvertisedCompactionHarness({
+        T3_ACP_AVAILABLE_COMMANDS: commands,
+      });
+      const compacted = yield* harness.compact();
+      assert.isTrue(Exit.isSuccess(compacted));
+      assert.deepEqual(yield* harness.nextPromptTexts(), [{ type: "text", text: sent }]);
+      const events = yield* harness.runtime.events.pipe(
+        Stream.takeUntil((event) => event.type === "turn.terminal"),
+        Stream.runCollect,
+      );
+      assert.isTrue(
+        events.some(
+          (event) =>
+            event.type === "turn_item.updated" &&
+            event.turnItem.type === "compaction" &&
+            event.turnItem.status === "completed",
+        ),
       );
     }).pipe(Effect.provide(layerTest)),
   );
