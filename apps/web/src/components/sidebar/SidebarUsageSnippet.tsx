@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { environmentIdsKey, refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
-import type { LimitPresentations } from "@t3tools/shared/usageLimits";
+import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import { type LimitPresentations, paceRemainingPercent } from "@t3tools/shared/usageLimits";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
@@ -17,7 +18,7 @@ import { limitTone } from "../chat/ThreadDetailsUsage";
 import { providerClients } from "../settings/providerDriverMeta";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSidebarMobile } from "../ui/sidebar";
-import { shownLimitPresentations } from "../usage/UsageLimits";
+import { barColor, shownLimitPresentations } from "../usage/UsageLimits";
 import { readUsagePagePreferences } from "../usage/usagePagePreferences";
 import {
   sidebarUsageAccounts,
@@ -92,7 +93,7 @@ export function SidebarUsageSnippetView({
     <button
       type="button"
       onClick={onOpen}
-      className="flex w-full flex-col gap-1.5 rounded-lg px-2 py-1.5 text-start outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      className="group/usage flex w-full flex-col divide-y divide-sidebar-border/70 rounded-xl border border-sidebar-border/70 bg-sidebar-control-surface text-start outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none"
     >
       {accounts.map((row) => (
         <AccountUsage key={row.account.key} row={row} now={now} />
@@ -111,13 +112,38 @@ function accountLabel(account: SidebarUsageAccount["account"]): string {
 }
 
 function AccountUsage({ row, now }: { readonly row: SidebarUsageAccount; readonly now: number }) {
+  const m = useMessages();
   const name = accountLabel(row.account);
+  const accent =
+    normalizeProviderAccentColor(row.account.accentColor) ?? barColor(row.account.driver);
+  const first = row.windows[0];
+  const refill = first ? formatResetsIn(first.window, now, m, "refill") : null;
   return (
-    <span className="flex min-w-0 flex-col gap-0.5" data-usage-account={row.account.key}>
-      <span className="truncate text-2xs font-medium text-sidebar-foreground">{name}</span>
+    <span
+      className="flex min-w-0 flex-col gap-1.5 px-2.5 pt-2 pb-2.5"
+      data-usage-account={row.account.key}
+    >
+      <span className="flex min-w-0 items-center gap-1.5 text-2xs leading-none">
+        <span
+          aria-hidden
+          className="size-1.5 shrink-0 rounded-full"
+          style={{ backgroundColor: accent }}
+        />
+        <span
+          data-usage-account-name
+          className="min-w-0 truncate font-medium text-sidebar-foreground"
+        >
+          {name}
+        </span>
+        {refill ? (
+          <span className="ms-auto shrink-0 text-sidebar-muted-foreground tabular-nums">
+            {refill}
+          </span>
+        ) : null}
+      </span>
       <span className="grid grid-cols-2 gap-x-3">
         {row.windows.map((window) => (
-          <WindowUsage key={window.key} name={name} window={window} now={now} />
+          <WindowUsage key={window.key} name={name} window={window} accent={accent} now={now} />
         ))}
       </span>
     </span>
@@ -127,10 +153,12 @@ function AccountUsage({ row, now }: { readonly row: SidebarUsageAccount; readonl
 function WindowUsage({
   name,
   window,
+  accent,
   now,
 }: {
   readonly name: string;
   readonly window: SidebarUsageWindow;
+  readonly accent: string;
   readonly now: number;
 }) {
   const gt = useGT();
@@ -138,6 +166,7 @@ function WindowUsage({
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const remaining = window.remainingPercent;
   const tone = limitTone(remaining);
+  const timeLeft = paceRemainingPercent(window.window, now);
   const resetsAt = window.window.resetsAt
     ? formatUpcomingTimestamp(window.window.resetsAt, timestampFormat, now, undefined, m)
     : null;
@@ -145,6 +174,7 @@ function WindowUsage({
     gt`${{ name }} · ${{ label: window.label }}: ${{ remaining }}% left`,
     resetsAt ? gt`Resets ${{ resetsAt }}` : null,
     formatResetsIn(window.window, now, m, "in"),
+    timeLeft === null ? null : `${gt`Even pace`}: ${gt`${{ timeLeft }}% left by now`}`,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -152,35 +182,42 @@ function WindowUsage({
     <SharedTooltipTrigger
       label={tooltip}
       side="top"
-      render={
-        <span className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1.5 text-2xs" />
-      }
+      render={<span className="flex min-w-0 flex-col gap-1 text-2xs leading-none" />}
     >
-      <span className="truncate text-muted-foreground">{window.label}</span>
-      <span
-        className={cn(
-          "font-medium tabular-nums",
-          tone === "error"
-            ? "text-error-foreground"
-            : tone === "warning"
-              ? "text-warning-foreground"
-              : "text-foreground/80",
-        )}
-      >
-        {remaining}%
+      <span className="flex min-w-0 items-baseline gap-1.5">
+        <span className="min-w-0 truncate text-sidebar-muted-foreground">{window.label}</span>
+        <span
+          className={cn(
+            "ms-auto font-semibold tabular-nums",
+            tone === "error"
+              ? "text-error-foreground"
+              : tone === "warning"
+                ? "text-warning-foreground"
+                : "text-sidebar-foreground",
+          )}
+        >
+          {remaining}%
+        </span>
       </span>
-      <span className="relative col-span-2 h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20">
+      <span className="relative h-1 rounded-full bg-muted-foreground/20 dark:bg-muted-foreground/15">
         {remaining > 0 ? (
           <span
             className={cn(
-              "absolute inset-y-0 left-0 rounded-full",
-              tone === "error"
-                ? "bg-error"
-                : tone === "warning"
-                  ? "bg-warning"
-                  : "bg-foreground/80",
+              "absolute inset-y-0 left-0 rounded-full transition-[width] duration-500 ease-out motion-reduce:transition-none",
+              tone === "error" ? "bg-error" : tone === "warning" ? "bg-warning" : null,
             )}
-            style={{ width: `${remaining}%` }}
+            style={{
+              width: `max(${remaining}%, 4px)`,
+              ...(tone === null ? { backgroundColor: accent } : {}),
+            }}
+          />
+        ) : null}
+        {/* Fill short of the tick means the quota is draining faster than the window elapses. */}
+        {timeLeft !== null ? (
+          <span
+            aria-hidden
+            className="absolute -inset-y-0.5 w-px -translate-x-1/2 bg-sidebar-foreground/70"
+            style={{ left: `clamp(0.5px, ${timeLeft}%, calc(100% - 0.5px))` }}
           />
         ) : null}
       </span>

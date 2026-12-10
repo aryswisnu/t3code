@@ -90,7 +90,9 @@ describe("SidebarUsageSnippetView", () => {
     );
     const rows = screen.container.querySelectorAll("[data-usage-account]");
     expect(rows).toHaveLength(2);
-    const byName = new Map([...rows].map((row) => [row.firstElementChild!.textContent, row]));
+    const byName = new Map(
+      [...rows].map((row) => [row.querySelector("[data-usage-account-name]")!.textContent, row]),
+    );
     expect(percents(byName.get("Arys Wisnu")!)).toEqual(["88", "79"]);
     expect(percents(byName.get("AI EdgeProp")!)).toEqual(["15", "7"]);
   });
