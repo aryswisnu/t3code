@@ -305,7 +305,7 @@ function ReasoningTraceEntry({
     <>
       {text ? (
         <ChatMarkdown
-          className="text-foreground"
+          className="text-xs leading-relaxed text-muted-foreground"
           text={text}
           cwd={ctx.markdownCwd}
           threadRef={ctx.threadRef ?? undefined}
@@ -325,12 +325,18 @@ function ReasoningTraceEntry({
   );
 }
 
-export function ReasoningTraceContent({ entries }: { entries: ReadonlyArray<TimelineWorkEntry> }) {
+export function ReasoningTraceContent({
+  entries,
+  preview = false,
+}: {
+  entries: ReadonlyArray<TimelineWorkEntry>;
+  preview?: boolean;
+}) {
   const { isWorking, latestRunId } = use(TimelineRowActivityCtx);
   const isStreaming = (entry: TimelineWorkEntry) =>
     isWorking && entry.runId === latestRunId && entry.toolLifecycleStatus === "inProgress";
   return (
-    <WorkLogDetails followLive={entries.some(isStreaming)}>
+    <WorkLogDetails kind={preview ? "preview" : "text"} followLive={entries.some(isStreaming)}>
       {entries.map((entry) => (
         <ReasoningTraceEntry key={entry.id} entry={entry} isStreaming={isStreaming(entry)} />
       ))}
@@ -741,7 +747,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               className={cn(
                 answerPreview || mcpSignIn ? "min-w-0" : "min-w-0 flex-1",
                 wrapLabel ? "whitespace-pre-wrap select-text! wrap-anywhere" : "truncate",
-                headingClass,
+                isReasoning && !expanded ? "text-xs text-muted-foreground" : headingClass,
               )}
             >
               {isReasoning && !expanded ? (
