@@ -4737,6 +4737,14 @@ export default function ChatView(props: ChatViewProps) {
           {rightPanelContent}
         </ChatRightPanel>
       ) : null}
+      {isElectron && rightPanelControlsAtRoot && !embedded ? (
+        // Electron applies app regions in DOM order, so the headers above would make the split
+        // view's in-slot controls draggable again.
+        <span
+          aria-hidden
+          className="pointer-events-none absolute top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] hidden h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag] [[data-split-primary]_&]:block"
+        />
+      ) : null}
 
       <RevertConfirmHost
         threadKey={routeThreadKey}
