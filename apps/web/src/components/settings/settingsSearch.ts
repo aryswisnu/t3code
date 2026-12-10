@@ -586,6 +586,12 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "hidden-mcp-sign-in-notices",
+    title: msg("Hidden sign-in notices"),
+    to: "/settings/chat",
+    searchTerms: [msg("mcp server sign in login auth notice warning hide show again")],
+  },
+  {
     id: "screen-reader-announcements",
     title: msg("Screen reader announcements"),
     to: "/settings/chat",

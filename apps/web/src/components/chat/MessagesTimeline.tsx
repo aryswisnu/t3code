@@ -131,6 +131,7 @@ import {
   type TimelineRow,
 } from "./timelineRowContext";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
+import { withoutHiddenMcpSignIns } from "./hiddenMcpSignIns";
 import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
 import {
   WorkGroupSection,
@@ -379,11 +380,13 @@ export function MessagesTimeline(props: MessagesTimelineProps) {
   );
   const find = useContext(ThreadFindTimelineContext);
   const findOpen = find?.findOpen ?? props.findOpen;
+  const hiddenMcpSignInServers = useClientSettings((settings) => settings.hiddenMcpSignInServers);
   return (
     <McpServerIconsProvider environmentId={props.activeThreadEnvironmentId}>
       <ConversationTimeline
         {...props}
         {...find}
+        timelineEntries={withoutHiddenMcpSignIns(props.timelineEntries, hiddenMcpSignInServers)}
         liveFollowEnabled={!findOpen && props.liveFollowEnabled}
       />
     </McpServerIconsProvider>
