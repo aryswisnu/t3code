@@ -247,6 +247,8 @@ import {
 } from "./ComposerAttachmentStrip";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
+import { ComposerRunStats } from "./ComposerRunStats";
+import type { ComposerRunStats as ComposerRunStatsValue } from "./composerRunStats.logic";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
@@ -451,6 +453,7 @@ export interface ChatComposerProps {
   activeThreadId: ThreadId | null;
   activeThread: Thread | undefined;
   activeThreadRuns: ReadonlyArray<OrchestrationV2Run>;
+  runStats: ComposerRunStatsValue | null;
   readPromptHistory: () => ComposerPromptHistory;
   forceExpandedOnMobile: boolean;
   projectSelectionRequired: boolean;
@@ -639,6 +642,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeThreadId,
     activeThread,
     activeThreadRuns,
+    runStats,
     readPromptHistory,
     forceExpandedOnMobile,
     projectSelectionRequired,
@@ -4636,6 +4640,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               >
                 {composerAttachButton && !dictationTakesFooter ? (
                   <div className="me-2">{composerAttachButton}</div>
+                ) : null}
+                {runStats && !dictationTakesFooter ? (
+                  <ComposerRunStats
+                    stats={runStats}
+                    compact={isComposerFooterCompact}
+                    running={phase === "running"}
+                  />
                 ) : null}
                 <div
                   data-chat-composer-actions="right"
