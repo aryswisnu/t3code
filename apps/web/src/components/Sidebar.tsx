@@ -3242,6 +3242,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               canRename: !fromSearch,
               canPopout: threadPopoutWindowsEnabled && threadPopoutsSupported,
               isPoppedOut: wasPoppedOut,
+              canOpenInSplit:
+                routeTarget !== null &&
+                thread.lineage.relationshipToParent !== "subagent" &&
+                thread.delegatedFrom == null,
               supports: {
                 settlement: configLoaded,
                 autoSettleOptOut: supportsAutoSettleOptOut,
@@ -3327,6 +3331,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "popout":
             if (wasPoppedOut) closeThreadPopout(threadRef);
             else void openThreadPopout(threadRef);
+            return;
+          case "open-in-split":
+            if (routeTarget !== null) openInSplitPane({ kind: "server", threadRef }, routeTarget);
             return;
           case "settle":
             attemptSettle(threadRef);
