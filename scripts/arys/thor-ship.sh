@@ -34,6 +34,7 @@ ZIP="$REPO/release/$ZIP_NAME"
 if [ "$BUILD" = 1 ]; then
   echo "==> build $VERSION"
   cd "$REPO"
+  export PATH="$REPO/node_modules/.bin:$PATH"
   for var in $(env | sed -n 's/^\(T3CODE_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$var"; done
   unset GITHUB_REPOSITORY
   fnm exec --using=26.14.0 -- node scripts/build-desktop-artifact.ts \
