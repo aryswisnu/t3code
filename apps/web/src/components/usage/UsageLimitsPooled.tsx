@@ -12,7 +12,7 @@ import {
   remainingPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
-import { T, Var, useGT, useMessages, plural, part } from "gt-react";
+import { T, useGT, useMessages, plural, part } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { AlertTriangleIcon, ExternalLinkIcon, TicketIcon } from "lucide-react";
@@ -43,7 +43,6 @@ import {
   collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
-  formatDuration,
   formatResetsIn,
   resetCreditChoices,
 } from "@t3tools/shared/usageLimitsCopy";
@@ -608,35 +607,42 @@ function PoolWindowCard({
   readonly label?: string | null | undefined;
   readonly description?: string | undefined;
 }) {
-  const m = useMessages();
-  const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
+  const gt = useGT();
   return (
     <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]">
       <div className="flex flex-col gap-1">
         {label !== null ? (
           <span className="text-sm font-medium text-foreground">{label ?? pool.label}</span>
         ) : null}
-        <span className="flex items-baseline gap-2">
-          <span className="text-3xl font-semibold text-foreground tabular-nums">
-            {pool.remainingPercent}%
-          </span>
-          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-            <span>
-              <T context="remaining usage percentage">left</T>
+        {pool.columns.length > 1 ? (
+          <ul className="flex flex-col gap-0.5 text-sm">
+            {pool.columns.map((member) =>
+              member.window ? (
+                <li key={member.account.key} className="flex min-w-0 items-baseline gap-2">
+                  <AccountName
+                    account={member.account}
+                    className="min-w-0 truncate text-muted-foreground"
+                  />
+                  <span className="ms-auto shrink-0 font-semibold text-foreground tabular-nums">
+                    {gt`${{ remaining: remainingPercent(member.window) }}% left`}
+                  </span>
+                </li>
+              ) : null,
+            )}
+          </ul>
+        ) : (
+          <span className="flex items-baseline gap-2">
+            <span className="text-3xl font-semibold text-foreground tabular-nums">
+              {pool.remainingPercent}%
             </span>
-            {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
+            <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+              <span>
+                <T context="remaining usage percentage">left</T>
+              </span>
+              {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
+            </span>
           </span>
-        </span>
-        {nextRefill && pool.columns.length > 1 ? (
-          <span className="text-xs text-muted-foreground tabular-nums">
-            <T context="usage limit refill">
-              <span className="font-medium text-foreground">
-                ↻ +<Var>{nextRefill.restoresPercent}</Var>%
-              </span>{" "}
-              in <Var>{formatDuration(nextRefill.at - now, m)}</Var>
-            </T>
-          </span>
-        ) : null}
+        )}
       </div>
       <PoolBar pool={pool} color={color} now={now} />
       {description ? (
