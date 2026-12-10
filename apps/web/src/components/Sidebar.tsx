@@ -336,6 +336,7 @@ import {
   sidebarFolderRowId,
 } from "./sidebar/SidebarProjectFolderHeader";
 import {
+  LongestWorkingDuration,
   SidebarDragBoundary,
   SidebarSectionHeader,
   SidebarSectionPlaceholder,
@@ -4467,6 +4468,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               className="top-0"
                               label={gt({ context: "sidebar section" })`Working`}
                               count={workingThreads.length}
+                              summary={
+                                workingShelfExpanded ? null : (
+                                  <LongestWorkingDuration threads={workingThreads} />
+                                )
+                              }
                               toggle={{
                                 expanded: workingShelfExpanded,
                                 onToggle: toggleWorkingShelf,

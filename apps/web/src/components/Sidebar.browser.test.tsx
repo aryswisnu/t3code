@@ -1264,6 +1264,42 @@ describe("sidebar subagent children", () => {
     expect(shimmerIn(parent.id)).toBeNull();
   });
 
+  it("shows the longest running time on the Working shelf only while it is collapsed", async () => {
+    using stack = new DisposableStack();
+    const now = Date.parse("2026-06-20T01:00:00.000Z");
+    vi.setSystemTime(now);
+    stack.defer(() => vi.useRealTimers());
+    const { threads } = familyShells(project("active").id);
+    const workingFor = (id: string, minutes: number) =>
+      makeThreadFixture({
+        environmentId: threads[0]!.environmentId,
+        id: ThreadId.make(id),
+        projectId: threads[0]!.projectId,
+        title: id,
+        runtime: {
+          status: "running",
+          activeRunId: RunId.make(`run-${id}`),
+          activityStartedAt: new Date(now - minutes * 60_000 - 5_000).toISOString(),
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerName: "codex",
+          lastError: null,
+          updatedAt: "2026-06-20T00:05:00.000Z",
+        },
+      });
+    mockSidebar([...threads, workingFor("thread-short", 5), workingFor("thread-long", 32)], null);
+
+    await using screen = await render(sidebar);
+    const shelf = screen.getByTestId("sidebar-working-shelf-toggle");
+    if (shelf.element().getAttribute("aria-expanded") === "true") await userEvent.click(shelf);
+    await expect.element(shelf).toHaveAttribute("aria-expanded", "false");
+    const text = () => shelf.element().textContent?.replace(/\s+/g, " ").trim();
+    await expect.poll(text).toBe("Working2 · 32m");
+
+    await userEvent.click(shelf);
+    await expect.element(shelf).toHaveAttribute("aria-expanded", "true");
+    await expect.poll(text).toBe("Working2");
+  });
+
   it("nests a task another environment runs for its orchestrator, labelled with that machine", async () => {
     using stack = new DisposableStack();
     localStorage.removeItem(SUBTHREADS_KEY);

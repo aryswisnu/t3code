@@ -9,6 +9,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 
 const SIDEBAR_USAGE_WINDOWS_PER_ACCOUNT = 2;
+const SIDEBAR_USAGE_LOW_REMAINING_PERCENT = 20;
 
 export interface SidebarUsageWindow {
   readonly key: string;
@@ -48,4 +49,18 @@ export function sidebarUsageAccounts(
         : [{ account, windows: shown.slice(0, SIDEBAR_USAGE_WINDOWS_PER_ACCOUNT) }];
     });
   });
+}
+
+/** The account's emptiest shown window once it drops below the low mark, so its reset earns a spot on the row. */
+export function lowSidebarUsageWindow(
+  windows: readonly SidebarUsageWindow[],
+): SidebarUsageWindow | null {
+  const lowest = windows.reduce<SidebarUsageWindow | null>(
+    (low, window) =>
+      low === null || window.remainingPercent < low.remainingPercent ? window : low,
+    null,
+  );
+  return lowest !== null && lowest.remainingPercent < SIDEBAR_USAGE_LOW_REMAINING_PERCENT
+    ? lowest
+    : null;
 }
