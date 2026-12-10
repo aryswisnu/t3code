@@ -40,7 +40,11 @@ import { MessagesTimeline } from "./MessagesTimeline";
 import { ScrollToEndButton } from "./TimelineOverlays";
 import { useTimelineFollow } from "./useTimelineFollow";
 import { resolveTimelineIsAtEnd } from "./MessagesTimeline.logic";
-import { makeStreamingTimelineFixture } from "../../test-fixtures";
+import {
+  makeStreamingTimelineFixture,
+  makeStreamingWorkTimelineFixture,
+  withStreamedText,
+} from "../../test-fixtures";
 import {
   type PendingApproval,
   deriveTimelineEntriesFromVisibleTurnItems,
@@ -1889,6 +1893,108 @@ describe("compact reasoning math", () => {
             : [node.type, null],
       ),
     ).toEqual(expected);
+  });
+});
+
+describe("inline reasoning", () => {
+  const THOUGHT =
+    "**Planning the fix**\n\nRead the timeline rows first.\n\nThen check the settled row.";
+
+  function reasoningTurn() {
+    const fixture = makeStreamingWorkTimelineFixture("reasoning");
+    const streamed = (text: string) =>
+      withStreamedText(fixture.visibleTurnItems, fixture.streamingItemId, text, fixture.time(8));
+    const entries = (visibleTurnItems: ReturnType<typeof streamed>) =>
+      deriveTimelineEntriesFromVisibleTurnItems({ visibleTurnItems, optimisticMessages: [] });
+    const movedOn = streamed(THOUGHT)
+      .map((row) =>
+        row.item.id === fixture.streamingItemId && row.item.type === "reasoning"
+          ? {
+              ...row,
+              item: {
+                ...row.item,
+                streaming: false,
+                status: "completed" as const,
+                completedAt: DateTime.makeUnsafe(fixture.time(9)),
+              },
+            }
+          : row,
+      )
+      .concat({
+        position: 99,
+        visibility: "local",
+        sourceThreadId: fixture.threadId,
+        sourceItemId: "next-command",
+        item: {
+          ...fixture.base("next-command", fixture.runId, 10),
+          type: "command_execution",
+          status: "running",
+          completedAt: null,
+          input: "vp test",
+          output: "",
+          exitCode: null,
+        },
+      } as never);
+    const props = {
+      ...baseProps(),
+      isWorking: true,
+      latestRun: {
+        runId: fixture.runId,
+        status: "running" as const,
+        startedAt: fixture.time(5),
+        completedAt: null,
+      },
+    };
+    return { fixture, streamed, entries, movedOn, props };
+  }
+
+  const fontSize = (element: Element) =>
+    Number.parseFloat(getComputedStyle(element.closest(".chat-markdown")!).fontSize);
+
+  it("streams the thought below Thinking in text smaller than the reply", async () => {
+    const { streamed, entries, props } = reasoningTurn();
+    await using screen = await renderElement(
+      <MessagesTimeline {...props} timelineEntries={entries(streamed(THOUGHT))} />,
+    );
+    const body = screen.getByText("Read the timeline rows first.");
+    await expect.element(body).toBeVisible();
+    await expect.element(screen.getByText("Thinking", { exact: true })).toBeVisible();
+    expect(fontSize(body.element())).toBeLessThan(fontSize(screen.getByText("Done").element()));
+
+    await screen.rerender(
+      <MessagesTimeline
+        {...props}
+        timelineEntries={entries(streamed(`${THOUGHT}\n\nA new chunk arrives.`))}
+      />,
+    );
+    await expect.element(screen.getByText("A new chunk arrives.")).toBeVisible();
+  });
+
+  it("folds the thought to one line once the turn moves on, and expands it on click", async () => {
+    const { fixture, streamed, entries, movedOn, props } = reasoningTurn();
+    await using screen = await renderElement(
+      <MessagesTimeline {...props} timelineEntries={entries(streamed(THOUGHT))} />,
+    );
+    await expect.element(screen.getByText("Read the timeline rows first.")).toBeVisible();
+
+    await screen.rerender(<MessagesTimeline {...props} timelineEntries={entries(movedOn)} />);
+    const line = screen.getByText("Planning the fix");
+    await expect.element(line).toBeVisible();
+    expect(screen.text()).not.toContain("Read the timeline rows first.");
+    expect(getComputedStyle(line.element().closest(".truncate")!).whiteSpace).toBe("nowrap");
+
+    await click(screen.button(/^Planning the fix/));
+    const row = await vi.waitFor(() => {
+      const element = screen.container.querySelector<HTMLElement>(
+        `[data-work-entry-id="${fixture.streamingItemId}"]`,
+      );
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    await click(row.querySelector<HTMLElement>("[role=button]")!);
+    const body = screen.getByText("Then check the settled row.");
+    await expect.element(body).toBeVisible();
+    expect(fontSize(body.element())).toBeLessThan(fontSize(screen.getByText("Done").element()));
   });
 });
 

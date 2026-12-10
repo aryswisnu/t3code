@@ -625,13 +625,14 @@ export function LiveWorkEntryTimelineRow({
   if (pendingApproval) return <TimelinePendingApprovalRow approval={pendingApproval} />;
 
   const failed = workEntryDisplayIndicatesToolFailure(row.entry);
+  const thought = row.expanded ? undefined : row.thought;
+  const thoughtIsStatus = thought !== undefined && row.entry === thought;
   const thoughtLine =
-    row.thought && !row.expanded
-      ? liveThoughtLine(sliceThoughtPreviewSource(row.thought.detail ?? ""))
+    thought && !thoughtIsStatus
+      ? liveThoughtLine(sliceThoughtPreviewSource(thought.detail ?? ""))
       : "";
-  const thoughtIsStatus = thoughtLine !== "" && row.entry === row.thought;
 
-  return (
+  const button = (
     <button
       type="button"
       className={cn(
@@ -659,7 +660,7 @@ export function LiveWorkEntryTimelineRow({
             </span>
           }
           label={
-            <span className="line-clamp-4">
+            <span className="block truncate text-xs text-muted-foreground">
               <ChatMarkdown
                 inline
                 text={escapeAsterisksOutsideMath(thoughtLine)}
@@ -669,7 +670,6 @@ export function LiveWorkEntryTimelineRow({
               />
             </span>
           }
-          wrapLabel
         />
       ) : null}
       <LiveActivityRow
@@ -704,6 +704,13 @@ export function LiveWorkEntryTimelineRow({
         active={row.active}
       />
     </button>
+  );
+  if (!thoughtIsStatus || !thought) return button;
+  return (
+    <div className="flex min-w-0 flex-col">
+      {button}
+      <ReasoningTraceContent entries={[thought]} preview />
+    </div>
   );
 }
 
