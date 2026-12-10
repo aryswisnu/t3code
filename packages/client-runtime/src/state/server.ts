@@ -2637,6 +2637,10 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId }) => environmentId,
       },
     }),
+    usageLimitHistory: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:usage-limit-history",
+      tag: WS_METHODS.serverGetUsageLimitHistory,
+    }),
     checkOtlpEndpoint: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:check-otlp-endpoint",
       tag: WS_METHODS.serverCheckOtlpEndpoint,

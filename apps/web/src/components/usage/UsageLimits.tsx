@@ -40,6 +40,7 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
+import { UsageLimitHistorySection } from "./UsageLimitHistory";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
@@ -386,15 +387,12 @@ export function UsageLimitsSection({
   readonly now: number;
 }) {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const shown = shownLimitPresentations(presentations, selectedEnvironmentIds, hiddenProviders);
   return (
-    <UsageLimitsPooled
-      presentations={shownLimitPresentations(
-        presentations,
-        selectedEnvironmentIds,
-        hiddenProviders,
-      )}
-      now={now}
-    />
+    <div className="flex flex-col gap-8">
+      <UsageLimitsPooled presentations={shown} now={now} />
+      <UsageLimitHistorySection presentations={shown} now={now} />
+    </div>
   );
 }
 

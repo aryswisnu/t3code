@@ -13,6 +13,7 @@ import {
   type ServerProvider,
   type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
+  type UsageLimitHistorySample,
   type UsageLimitSourceAccount,
   type UsageLimitSourceSnapshot,
   type UsageLimitSourceSnapshots,
@@ -849,6 +850,25 @@ function limitsNotice(limits: ServerProviderUsageLimits): string | null {
     return limits.unavailable.message ?? "Could not read limits.";
   }
   return limits.windows.length === 0 ? "No limits reported." : null;
+}
+
+/** The weekly window that limits every model, which usage history records. */
+export function accountWeeklyWindow(
+  windows: ReadonlyArray<ServerProviderUsageWindow>,
+): ServerProviderUsageWindow | undefined {
+  return windows.find((window) => window.kind === "weekly" && window.modelIds === undefined);
+}
+
+// Each probe reports the reset a few milliseconds apart; a new window moves it by days.
+const NEW_WINDOW_RESET_SHIFT_MS = 60 * MINUTE;
+
+/** Whether `next` reads a later window than `previous`, so its percent counts from zero. */
+export function startsNewLimitWindow(
+  previous: UsageLimitHistorySample,
+  next: UsageLimitHistorySample,
+): boolean {
+  if (previous.resetsAt === undefined || next.resetsAt === undefined) return false;
+  return next.resetsAt - previous.resetsAt > NEW_WINDOW_RESET_SHIFT_MS;
 }
 
 export function remainingPercent(window: ServerProviderUsageWindow): number {
