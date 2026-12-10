@@ -68,6 +68,24 @@ export const ServerProviderUsageLimits = Schema.Struct({
 });
 export type ServerProviderUsageLimits = typeof ServerProviderUsageLimits.Type;
 
+/** One reading of an account's weekly window. Times are epoch milliseconds. */
+export const UsageLimitHistorySample = Schema.Struct({
+  at: NonNegativeInt,
+  usedPercent: ServerProviderUsageWindow.fields.usedPercent,
+  resetsAt: Schema.optional(NonNegativeInt),
+});
+export type UsageLimitHistorySample = typeof UsageLimitHistorySample.Type;
+
+export const UsageLimitHistory = Schema.Struct({
+  accounts: Schema.Array(
+    Schema.Struct({
+      instanceId: ProviderInstanceId,
+      samples: Schema.Array(UsageLimitHistorySample),
+    }),
+  ),
+});
+export type UsageLimitHistory = typeof UsageLimitHistory.Type;
+
 /** Partial updates merge windows by id; omitted windows remain unchanged. */
 export const ProviderUsageLimitsUpdate = Schema.Struct({
   windows: Schema.Array(ServerProviderUsageWindow),

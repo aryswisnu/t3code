@@ -197,6 +197,7 @@ import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
+import * as UsageLimitHistory from "./usage/UsageLimitHistory.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
@@ -1757,6 +1758,7 @@ it.live.each([
         }),
         Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
         Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+        Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
         Layer.mock(UsageLimitSources.UsageLimitSources)({}),
         Layer.mock(ExternalLauncher.ExternalLauncher)({}),
         Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
@@ -1883,6 +1885,7 @@ it.effect.each([
           getProviders: Effect.succeed([]),
           streamChanges: Stream.never,
         }),
+        Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
         Layer.mock(UsageLimitSources.UsageLimitSources)({ streamChanges: Stream.make([]) }),
         Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({
           resolveTargets: () =>
@@ -2162,6 +2165,7 @@ it.effect(
           getProviders: Effect.succeed([]),
           streamChanges: Stream.never,
         }),
+        Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
         Layer.mock(UsageLimitSources.UsageLimitSources)({ streamChanges: Stream.make([]) }),
         Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({
           resolveTargets: () => Deferred.await(finishRemote).pipe(Effect.as(targets)),
@@ -2299,6 +2303,7 @@ it.effect("a scratch folder whose Git check recovers after the snapshot reaches 
         getProviders: Effect.succeed([]),
         streamChanges: Stream.never,
       }),
+      Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
       Layer.mock(UsageLimitSources.UsageLimitSources)({ streamChanges: Stream.make([]) }),
       Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({
         resolveTargets: () => Effect.succeed([]),
@@ -2434,6 +2439,7 @@ it.effect("access changes made while the snapshot loads reach the client after i
               layerUnusedConfigRpcServices,
               Layer.mock(ExternalLauncher.ExternalLauncher)({}),
               Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+              Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
               Layer.mock(UsageLimitSources.UsageLimitSources)({}),
               Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
               Layer.mock(DirectEndpoints.DirectEndpoints)({}),
@@ -2583,6 +2589,7 @@ it.effect("on-demand clients get provider config without workspace snapshots", (
                 : { instanceId }) as never,
           ),
       }),
+      Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
       Layer.mock(UsageLimitSources.UsageLimitSources)({
         current: Effect.succeed([]),
         streamChanges: Stream.make([]),
@@ -3047,6 +3054,7 @@ it.effect(
             } as unknown as ProviderInstance,
           ]),
         }),
+        Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
         Layer.mock(UsageLimitSources.UsageLimitSources)({
           current: Effect.succeed([initialSource]),
           get streamChanges() {
@@ -3289,6 +3297,7 @@ it.effect(
           }),
           Layer.mock(ExternalLauncher.ExternalLauncher)({}),
           Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+          Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
           Layer.mock(UsageLimitSources.UsageLimitSources)({}),
           Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
           Layer.mock(DirectEndpoints.DirectEndpoints)({}),
@@ -3380,6 +3389,7 @@ it.effect(
           Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({}),
           Layer.mock(ExternalLauncher.ExternalLauncher)({}),
           Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+          Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
           Layer.mock(UsageLimitSources.UsageLimitSources)({}),
           Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
           Layer.mock(DirectEndpoints.DirectEndpoints)({}),
@@ -3465,6 +3475,7 @@ it.effect("a git action that fails partway still refreshes the repository status
       }),
       Layer.mock(ExternalLauncher.ExternalLauncher)({}),
       Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
       Layer.mock(UsageLimitSources.UsageLimitSources)({}),
       Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
       Layer.mock(DirectEndpoints.DirectEndpoints)({}),
@@ -4666,6 +4677,7 @@ it.effect("ACP session RPCs list a thread missing its history and repair it on i
       Layer.fresh(layerConfigSources),
       Layer.mock(ExternalLauncher.ExternalLauncher)({}),
       Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
       Layer.mock(UsageLimitSources.UsageLimitSources)({}),
       Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
       Layer.mock(DirectEndpoints.DirectEndpoints)({}),
@@ -4864,6 +4876,7 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
     layerUnusedConfigRpcServices,
     Layer.mock(ExternalLauncher.ExternalLauncher)({}),
     Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+    Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
     Layer.mock(UsageLimitSources.UsageLimitSources)({}),
     Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
     Layer.mock(DirectEndpoints.DirectEndpoints)({}),
@@ -4934,6 +4947,7 @@ const makeAcpRegistryClient = Effect.fn("test.makeAcpRegistryClient")(function* 
     layerUnusedConfigRpcServices,
     Layer.mock(ExternalLauncher.ExternalLauncher)({}),
     Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+    Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
     Layer.mock(UsageLimitSources.UsageLimitSources)({}),
     Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
     Layer.mock(DirectEndpoints.DirectEndpoints)({}),
@@ -5145,6 +5159,7 @@ const makeOmittableShellWireCaller = Effect.fn("test.makeOmittableShellWireCalle
     Layer.fresh(layerConfigSources),
     Layer.mock(ExternalLauncher.ExternalLauncher)({}),
     Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+    Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
     Layer.mock(UsageLimitSources.UsageLimitSources)({}),
     Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
     Layer.mock(DirectEndpoints.DirectEndpoints)({}),
@@ -5591,6 +5606,7 @@ it.effect(
             ),
           ),
         }),
+        Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
         Layer.mock(UsageLimitSources.UsageLimitSources)({ streamChanges: Stream.make([]) }),
         Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({
           resolveTargets: () => Effect.succeed([]),
@@ -5962,6 +5978,7 @@ it.effect(
           getProviders: Effect.succeed(providers),
           streamChanges: Stream.never,
         }),
+        Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
         Layer.mock(UsageLimitSources.UsageLimitSources)({ streamChanges: Stream.make([]) }),
         Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({
           resolveTargets: () => Effect.succeed([]),
@@ -6472,6 +6489,7 @@ it.effect(
         layerUnusedConfigRpcServices,
         Layer.mock(ExternalLauncher.ExternalLauncher)({}),
         Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+        Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
         Layer.mock(UsageLimitSources.UsageLimitSources)({}),
         Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
         Layer.mock(DirectEndpoints.DirectEndpoints)({}),
@@ -6746,6 +6764,7 @@ it.effect(
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed(providers),
         }),
+        Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
         Layer.mock(UsageLimitSources.UsageLimitSources)({
           current: Effect.succeed([]),
         }),
@@ -6949,6 +6968,7 @@ it.effect("vcs.refreshStatus omits the full status payload when omitResult is tr
       }),
       Layer.mock(ExternalLauncher.ExternalLauncher)({}),
       Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
       Layer.mock(UsageLimitSources.UsageLimitSources)({}),
       Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
       Layer.mock(DirectEndpoints.DirectEndpoints)({}),
