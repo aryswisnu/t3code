@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import { environmentIdsKey, refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
-import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { type LimitPresentations, paceRemainingPercent } from "@t3tools/shared/usageLimits";
 import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { useNavigate } from "@tanstack/react-router";
@@ -19,7 +18,7 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSidebarMobile } from "../ui/sidebar";
-import { barColor, shownLimitPresentations } from "../usage/UsageLimits";
+import { shownLimitPresentations } from "../usage/UsageLimits";
 import { readUsagePagePreferences } from "../usage/usagePagePreferences";
 import {
   sidebarUsageAccounts,
@@ -130,8 +129,6 @@ function accountLabel(account: SidebarUsageAccount["account"]): string {
 function AccountUsage({ row, now }: { readonly row: SidebarUsageAccount; readonly now: number }) {
   const m = useMessages();
   const name = accountLabel(row.account);
-  const accent =
-    normalizeProviderAccentColor(row.account.accentColor) ?? barColor(row.account.driver);
   const first = row.windows[0];
   const refill = first ? formatResetsIn(first.window, now, m, "refill") : null;
   return (
@@ -149,10 +146,6 @@ function AccountUsage({ row, now }: { readonly row: SidebarUsageAccount; readonl
         <ProviderInstanceIcon
           driverKind={row.account.driver}
           displayName={name}
-          accentColor={row.account.accentColor}
-          showBadge={Boolean(row.account.displayName)}
-          badgeContent="none"
-          indicatorBackground="var(--sidebar-control-surface)"
           className="size-4"
           iconClassName="size-3.5 text-sidebar-foreground/85"
         />
@@ -164,7 +157,7 @@ function AccountUsage({ row, now }: { readonly row: SidebarUsageAccount; readonl
         </span>
       </SharedTooltipTrigger>
       {row.windows.map((window) => (
-        <WindowUsage key={window.key} name={name} window={window} accent={accent} now={now} />
+        <WindowUsage key={window.key} name={name} window={window} now={now} />
       ))}
     </span>
   );
@@ -173,12 +166,10 @@ function AccountUsage({ row, now }: { readonly row: SidebarUsageAccount; readonl
 function WindowUsage({
   name,
   window,
-  accent,
   now,
 }: {
   readonly name: string;
   readonly window: SidebarUsageWindow;
-  readonly accent: string;
   readonly now: number;
 }) {
   const gt = useGT();
@@ -209,11 +200,14 @@ function WindowUsage({
           <span
             className={cn(
               "absolute inset-y-0 left-0 rounded-full transition-[width] duration-500 ease-out motion-reduce:transition-none",
-              tone === "error" ? "bg-error" : tone === "warning" ? "bg-warning" : null,
+              tone === "error"
+                ? "bg-error"
+                : tone === "warning"
+                  ? "bg-warning"
+                  : "bg-sidebar-foreground/75",
             )}
             style={{
               width: `max(${remaining}%, 4px)`,
-              ...(tone === null ? { backgroundColor: accent } : {}),
             }}
           />
         ) : null}
