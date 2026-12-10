@@ -1416,6 +1416,63 @@ describe("sidebar shelves", () => {
     expect(inView(lastActiveRow)).toBe(true);
   });
 
+  it("shows a scroll bar for the scrolling list that ends above the shelves", async () => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const activeProject = project("active");
+    const shell = (id: string, overrides: Partial<EnvironmentThreadShell> = {}) =>
+      makeThreadFixture({
+        environmentId: activeProject.environmentId,
+        projectId: activeProject.id,
+        id: ThreadId.make(id),
+        title: id,
+        ...overrides,
+      });
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      ...Array.from({ length: 20 }, (_, index) => shell(`active-${index}`)),
+      ...Array.from({ length: 3 }, (_, index) =>
+        shell(`settled-${index}`, {
+          settledOverride: "settled",
+          settledAt: "2026-01-01T00:00:00.000Z",
+        }),
+      ),
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden" style={{ height: 480 }}>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+    const settledToggle = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="shelf:settled"]',
+    )!;
+    if (settledToggle.getAttribute("aria-expanded") === "false")
+      await act(() => settledToggle.click());
+    const viewport = screen.container.querySelector<HTMLElement>(
+      "[data-slot=scroll-area-viewport]",
+    )!;
+    const shelves = screen.container.querySelector<HTMLElement>('[data-testid="sidebar-shelves"]')!;
+    expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight);
+
+    const scrollbar = () =>
+      viewport.parentElement!.querySelector<HTMLElement>(
+        ":scope > [data-slot=scroll-area-scrollbar][data-orientation=vertical]",
+      );
+    await expect.poll(scrollbar).not.toBeNull();
+    // The track covers only the scrolling list, so its thumb never runs behind the shelves.
+    await expect
+      .poll(() => scrollbar()!.getBoundingClientRect().bottom)
+      .toBeLessThanOrEqual(shelves.getBoundingClientRect().top + 1);
+    expect(scrollbar()!.getBoundingClientRect().height).toBeGreaterThan(0);
+  });
+
   it.each([
     ["settles a thread dragged down onto the stuck Settled header", "settle"],
     ["lifts a Settled row out of the stuck shelf up into Active", "lift"],

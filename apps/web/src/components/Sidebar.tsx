@@ -2026,6 +2026,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       node.style.overflowY = node.scrollHeight > cap ? "auto" : "";
       // Keyboard and route reveals stop above the shelves instead of behind them.
       viewport.style.scrollPaddingBottom = `${node.offsetHeight}px`;
+      // The list's scroll bar ends above the shelves.
+      viewport.parentElement?.style.setProperty(
+        "--sidebar-scrollbar-bottom",
+        `${node.offsetHeight}px`,
+      );
     };
     fit();
     fitShelvesRef.current = fit;
@@ -2034,6 +2039,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       stopObserving();
       if (fitShelvesRef.current === fit) fitShelvesRef.current = null;
       if (viewport) viewport.style.scrollPaddingBottom = "";
+      viewport?.parentElement?.style.removeProperty("--sidebar-scrollbar-bottom");
       detachMotion();
       if (shelvesListRef.current === node) shelvesListRef.current = null;
     };
