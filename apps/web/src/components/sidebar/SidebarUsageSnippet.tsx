@@ -15,6 +15,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { limitTone } from "../chat/ThreadDetailsUsage";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSidebarMobile } from "../ui/sidebar";
@@ -94,22 +95,25 @@ export function SidebarUsageSnippetView({
     <button
       type="button"
       onClick={onOpen}
-      className="group/usage grid w-full grid-cols-[minmax(0,1fr)_auto_auto] gap-x-2.5 rounded-lg border border-sidebar-border/60 bg-sidebar-control-surface px-2 py-1.5 text-start outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none"
+      className="group/usage @container w-full rounded-lg border border-sidebar-border/60 bg-sidebar-control-surface px-2 py-1.5 text-start outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-reduce:transition-none"
     >
-      <span
-        aria-hidden
-        className="col-span-3 grid grid-cols-subgrid pb-1 text-4xs font-medium uppercase leading-none tracking-wider text-sidebar-muted-foreground/70"
-      >
-        <span />
-        {labels.map((label) => (
-          <span key={label} className="ps-0.5">
-            {label}
-          </span>
+      {/* Narrow sidebars put the name above the bars so neither gets squeezed. */}
+      <span className="grid grid-cols-2 gap-x-3 @min-[22rem]:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]">
+        <span
+          aria-hidden
+          className="col-span-full grid grid-cols-subgrid pb-1 text-4xs font-medium uppercase leading-none tracking-wider text-sidebar-muted-foreground/70"
+        >
+          <span className="hidden @min-[22rem]:block" />
+          {labels.map((label) => (
+            <span key={label} className="ps-0.5">
+              {label}
+            </span>
+          ))}
+        </span>
+        {accounts.map((row) => (
+          <AccountUsage key={row.account.key} row={row} now={now} />
         ))}
       </span>
-      {accounts.map((row) => (
-        <AccountUsage key={row.account.key} row={row} now={now} />
-      ))}
     </button>
   );
 }
@@ -132,22 +136,29 @@ function AccountUsage({ row, now }: { readonly row: SidebarUsageAccount; readonl
   const refill = first ? formatResetsIn(first.window, now, m, "refill") : null;
   return (
     <span
-      className="col-span-3 grid grid-cols-subgrid items-center py-0.75"
+      className="col-span-full grid grid-cols-subgrid items-center gap-y-1 py-0.75"
       data-usage-account={row.account.key}
     >
       <SharedTooltipTrigger
         label={refill ? `${name} · ${refill}` : name}
         side="top"
-        render={<span className="flex min-w-0 items-center gap-1.5 text-2xs leading-none" />}
+        render={
+          <span className="col-span-full flex items-center gap-1.5 text-2xs leading-none @min-[22rem]:col-span-1" />
+        }
       >
-        <span
-          aria-hidden
-          className="size-1.5 shrink-0 rounded-full"
-          style={{ backgroundColor: accent }}
+        <ProviderInstanceIcon
+          driverKind={row.account.driver}
+          displayName={name}
+          accentColor={row.account.accentColor}
+          showBadge={Boolean(row.account.displayName)}
+          badgeContent="none"
+          indicatorBackground="var(--sidebar-control-surface)"
+          className="size-4"
+          iconClassName="size-3.5 text-sidebar-foreground/85"
         />
         <span
           data-usage-account-name
-          className="min-w-0 truncate font-medium text-sidebar-foreground"
+          className="whitespace-nowrap font-medium text-sidebar-foreground"
         >
           {name}
         </span>
@@ -191,9 +202,9 @@ function WindowUsage({
     <SharedTooltipTrigger
       label={tooltip}
       side="top"
-      render={<span className="flex items-center gap-1.5 text-2xs leading-none" />}
+      render={<span className="flex min-w-0 items-center gap-1.5 text-2xs leading-none" />}
     >
-      <span className="relative h-[3px] w-9 rounded-full bg-muted-foreground/20 dark:bg-muted-foreground/15">
+      <span className="relative h-1 min-w-6 flex-1 rounded-full bg-muted-foreground/20 dark:bg-muted-foreground/15">
         {remaining > 0 ? (
           <span
             className={cn(
@@ -217,7 +228,7 @@ function WindowUsage({
       </span>
       <span
         className={cn(
-          "w-[4ch] text-end font-semibold tabular-nums",
+          "w-[4ch] shrink-0 text-end font-semibold tabular-nums",
           tone === "error"
             ? "text-error-foreground"
             : tone === "warning"
