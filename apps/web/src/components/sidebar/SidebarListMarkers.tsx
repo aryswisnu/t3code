@@ -1,10 +1,18 @@
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { type ReactNode, useLayoutEffect } from "react";
+import { secondTick, toServerClock } from "@t3tools/client-runtime/clock";
+import {
+  formatWorkingDurationLabel,
+  workingDurationShownMs,
+} from "@t3tools/client-runtime/state/models";
+import { useMessages } from "gt-react";
+import { type ReactNode, useLayoutEffect, useSyncExternalStore } from "react";
 import { cn } from "~/lib/utils";
+import type { SidebarThreadSummary } from "../../types";
 import {
   animateSidebarLayoutChanges,
+  resolveWorkingStartedAt,
   sidebarMarkerId,
   type SidebarListMarker,
 } from "../Sidebar.logic";
@@ -118,6 +126,8 @@ export function SidebarSectionHeader(props: {
   label: string;
   /** A muted trailing count. */
   count: number;
+  /** Trails the count, such as the collapsed Working shelf's " · 32m". */
+  summary?: ReactNode;
   className?: string;
   sticky?: boolean | undefined;
   dragging?: boolean;
@@ -143,10 +153,36 @@ export function SidebarSectionHeader(props: {
         expanded={props.toggle.expanded}
         tone={props.isDropTarget ? "accent" : props.dragging ? "emphasized" : "muted"}
         data-testid={`sidebar-${shelf}-shelf-toggle`}
-        accessory={<span className="font-normal tabular-nums">{props.count}</span>}
+        accessory={
+          <span className="font-normal tabular-nums">
+            {props.count}
+            {props.summary}
+          </span>
+        }
       >
         {props.label}
       </CollapsibleSectionHeader>
     </SortableSidebarMarker>
   );
+}
+
+/** Ticks on the same clock and format as each row's "Working 32m". */
+export function LongestWorkingDuration(props: {
+  threads: readonly Pick<SidebarThreadSummary, "environmentId" | "latestRun" | "runtime">[];
+}) {
+  const readShownMs = () => {
+    const now = secondTick.getSnapshot();
+    const elapsed = props.threads
+      .map((thread) => {
+        const startedAt = resolveWorkingStartedAt(thread);
+        return startedAt === null
+          ? Number.NaN
+          : toServerClock(thread.environmentId, now) - Date.parse(startedAt);
+      })
+      .filter((ms) => !Number.isNaN(ms));
+    return elapsed.length === 0 ? null : workingDurationShownMs(Math.max(...elapsed));
+  };
+  const shownMs = useSyncExternalStore(secondTick.subscribe, readShownMs, readShownMs);
+  const messages = useMessages();
+  return shownMs === null ? null : ` · ${formatWorkingDurationLabel(shownMs, messages)}`;
 }

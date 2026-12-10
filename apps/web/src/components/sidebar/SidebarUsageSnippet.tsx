@@ -21,6 +21,7 @@ import { useSidebarMobile } from "../ui/sidebar";
 import { shownLimitPresentations } from "../usage/UsageLimits";
 import { readUsagePagePreferences } from "../usage/usagePagePreferences";
 import {
+  lowSidebarUsageWindow,
   sidebarUsageAccounts,
   type SidebarUsageAccount,
   type SidebarUsageWindow,
@@ -131,6 +132,8 @@ function AccountUsage({ row, now }: { readonly row: SidebarUsageAccount; readonl
   const name = accountLabel(row.account);
   const first = row.windows[0];
   const refill = first ? formatResetsIn(first.window, now, m, "refill") : null;
+  const low = lowSidebarUsageWindow(row.windows);
+  const lowRefill = low ? formatResetsIn(low.window, now, m, "refill") : null;
   return (
     <span
       className="col-span-full grid grid-cols-subgrid items-center gap-y-1 py-0.75"
@@ -155,6 +158,14 @@ function AccountUsage({ row, now }: { readonly row: SidebarUsageAccount; readonl
         >
           {name}
         </span>
+        {lowRefill ? (
+          <span
+            data-usage-account-reset
+            className="whitespace-nowrap text-sidebar-muted-foreground tabular-nums"
+          >
+            {lowRefill}
+          </span>
+        ) : null}
       </SharedTooltipTrigger>
       {row.windows.map((window) => (
         <WindowUsage key={window.key} name={name} window={window} now={now} />

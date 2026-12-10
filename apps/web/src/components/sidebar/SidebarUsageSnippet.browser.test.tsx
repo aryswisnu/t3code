@@ -97,6 +97,25 @@ describe("SidebarUsageSnippetView", () => {
     expect(percents(byName.get("AI EdgeProp")!)).toEqual(["15", "7"]);
   });
 
+  it("shows the reset time on the row only for an account under 20% left", async () => {
+    await using screen = await render(
+      <SidebarUsageSnippetView
+        presentations={presentations({
+          "Arys Wisnu": { session: 12.4, weekly: 80 },
+          "AI EdgeProp": { session: 85, weekly: 30 },
+        })}
+        now={now}
+        onOpen={() => {}}
+      />,
+    );
+    const reset = (name: string) =>
+      [...screen.container.querySelectorAll("[data-usage-account]")]
+        .find((row) => row.querySelector("[data-usage-account-name]")?.textContent === name)
+        ?.querySelector("[data-usage-account-reset]")?.textContent ?? null;
+    expect(reset("Arys Wisnu")).toBe(null);
+    expect(reset("AI EdgeProp")).toBe("↻ 2h 0m");
+  });
+
   it("agrees with the Limits tab for the same data", async () => {
     await using limits = await render(<UsageLimitsPooled presentations={twoAccounts} now={now} />);
     const tabPercents = new Set(
