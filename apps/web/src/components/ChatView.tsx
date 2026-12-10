@@ -289,6 +289,7 @@ import {
   isSameSidebarThreadRef,
   useSidebarPendingFileDropStore,
 } from "../sidebarPendingFileDropStore";
+import { useSidebarPendingSideChatStore } from "../sidebarPendingSideChatStore";
 import {
   composerDraftHasUserContent,
   type ComposerFileAttachment,
@@ -3349,6 +3350,15 @@ export default function ChatView(props: ChatViewProps) {
                 ? gt`Available once the thread's worktree is set up.`
                 : null;
   const openSideChatStable = useStableCallback(() => void sideChat.open());
+  const pendingSidebarSideChat = useSidebarPendingSideChatStore((state) => state.pending);
+  const sideChatReady = sideChat.available && sideChatDisabledReason === null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the side chat the sidebar asked for once this thread can start one
+  useEffect(() => {
+    if (pendingSidebarSideChat === null || !sideChatReady || !activeThreadRef) return;
+    if (useSidebarPendingSideChatStore.getState().consumeSideChatRequest(activeThreadRef)) {
+      openSideChatStable();
+    }
+  }, [activeThreadRef, openSideChatStable, pendingSidebarSideChat, sideChatReady]);
   // The citation goes to the side chat's own draft, unsent; this thread's draft stays as it is.
   const askInSideChatStable = useStableCallback((citation: AssistantCitation) =>
     sideChat.openDraft(formatAssistantCitationForComposer(citation)),

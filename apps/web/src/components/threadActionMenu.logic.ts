@@ -8,6 +8,7 @@ export type ThreadActionMenuId =
   | "find"
   | "popout"
   | "open-in-split"
+  | "new-side-chat"
   | "new-thread-on-branch"
   | "filter-by-project"
   | "turn-into-project"
@@ -111,6 +112,8 @@ export interface ThreadActionMenuState {
   readonly isPoppedOut?: boolean;
   /** A top-level sidebar row while a thread is shown, so a split pane has a primary to sit beside. */
   readonly canOpenInSplit?: boolean;
+  /** A top-level sidebar row this client may fork into a side chat. */
+  readonly canStartSideChat?: boolean;
   /** False where no inline title editor is rendered, such as sidebar search results. */
   readonly canRename?: boolean;
   readonly grouped?: boolean;
@@ -261,6 +264,15 @@ export function buildThreadActionMenuItems(
             id: "open-in-split" as const,
             label: resolve(msg("Open in split view")),
             icon: "columns-2",
+          },
+        ]
+      : []),
+    ...(state.canStartSideChat
+      ? [
+          {
+            id: "new-side-chat" as const,
+            label: resolve(msg("New sub-session")),
+            icon: "message-square",
           },
         ]
       : []),

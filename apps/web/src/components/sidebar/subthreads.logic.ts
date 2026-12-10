@@ -13,8 +13,8 @@ const keyOf = (thread: Pick<SubthreadShell, "environmentId" | "id">) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
 /**
- * The key of the thread a row nests under: a subagent's parent, or the thread in a linked
- * environment that delegated a task. A task nests only where the thread lists hide it
+ * The key of the thread a row nests under: a subagent's or side chat's parent, or the thread in a
+ * linked environment that delegated a task. A task nests only where the thread lists hide it
  * (`delegatedUnderParent`, keyed by entity thread key), so it never lists twice or drops out of reach.
  */
 function nestingParentKey(
@@ -22,7 +22,7 @@ function nestingParentKey(
   delegatedUnderParent: ReadonlySet<string>,
 ): string | null {
   const { lineage, delegatedFrom } = thread;
-  if (lineage.relationshipToParent === "subagent") {
+  if (lineage.relationshipToParent === "subagent" || lineage.sideChat === true) {
     return lineage.parentThreadId === null
       ? null
       : keyOf({ environmentId: thread.environmentId, id: lineage.parentThreadId });
@@ -36,8 +36,8 @@ function nestingParentKey(
 }
 
 /**
- * Subagent children, and tasks linked environments run, by their parent's thread key, newest
- * first. Side chats and workflow steps open inside their parent's view, so they are left out.
+ * Subagent children, side chats, and tasks linked environments run, by their parent's thread key,
+ * newest first. Workflow steps open inside their run's view, so they are left out.
  */
 export function subagentChildrenByParent<T extends SubthreadShell>(
   threads: readonly T[],
@@ -46,9 +46,7 @@ export function subagentChildrenByParent<T extends SubthreadShell>(
   const byParent = new Map<string, T[]>();
   for (const thread of threads) {
     const { lineage } = thread;
-    if (thread.archivedAt !== null || lineage.sideChat === true || lineage.workflowStep === true) {
-      continue;
-    }
+    if (thread.archivedAt !== null || lineage.workflowStep === true) continue;
     const parentKey = nestingParentKey(thread, delegatedUnderParent);
     if (parentKey === null) continue;
     const siblings = byParent.get(parentKey);

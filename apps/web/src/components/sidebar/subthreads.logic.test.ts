@@ -1,5 +1,5 @@
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, isListedThreadLineage, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -22,7 +22,9 @@ function shell(
     createdAt: overrides.createdAt ?? "2026-01-01T00:00:00.000Z",
     lineage: {
       parentThreadId: parent === null ? null : ThreadId.make(parent),
-      relationshipToParent: parent === null ? null : ("subagent" as const),
+      // A side chat is a fork of its parent, as thread.fork records it.
+      relationshipToParent:
+        parent === null ? null : overrides.sideChat ? ("fork" as const) : ("subagent" as const),
       rootThreadId: ThreadId.make("root"),
       ...(overrides.sideChat ? { sideChat: true } : {}),
       ...(overrides.workflowStep ? { workflowStep: true } : {}),
@@ -35,17 +37,29 @@ const ids = (rows: ReadonlyArray<{ readonly key: string; readonly depth: number 
   rows.map((row) => `${row.key}@${row.depth}`);
 
 describe("subagentChildrenByParent", () => {
-  it("lists only subagents that open on their own, newest first", () => {
+  it("lists subagents and side chats newest first, without workflow steps", () => {
     const children = subagentChildrenByParent([
       shell("root", null),
-      shell("late", "root", { createdAt: "2026-01-03T00:00:00.000Z" }),
+      shell("late", "root", { createdAt: "2026-01-04T00:00:00.000Z" }),
+      shell("side", "root", { sideChat: true, createdAt: "2026-01-03T00:00:00.000Z" }),
       shell("early", "root", { createdAt: "2026-01-02T00:00:00.000Z" }),
-      shell("side", "root", { sideChat: true }),
       shell("step", "root", { workflowStep: true }),
       shell("archived", "root", { archived: true }),
+      shell("archived-side", "root", { sideChat: true, archived: true }),
     ]);
-    expect(children.get(key("root"))?.map((thread) => thread.id)).toEqual(["late", "early"]);
+    expect(children.get(key("root"))?.map((thread) => thread.id)).toEqual([
+      "late",
+      "side",
+      "early",
+    ]);
     expect(children.has(key("early"))).toBe(false);
+  });
+
+  it("nests side chats only where the thread lists leave them out", () => {
+    // Thread lists drop unlisted lineages, so a nested side chat never also gets its own row.
+    const side = shell("side", "root", { sideChat: true });
+    expect(isListedThreadLineage(side.lineage)).toBe(false);
+    expect(subagentAncestorKeys(key("side"), [shell("root", null), side])).toEqual([key("root")]);
   });
 });
 
