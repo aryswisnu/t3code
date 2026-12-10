@@ -160,9 +160,28 @@ describe("DesktopAppIdentity", () => {
     ),
   );
 
-  it.effect.each([{ stage: "Beta", environment: {} }])(
-    "uses a valid native User-Agent product name for $stage",
-    ({ stage, environment }) => {
+  it.effect.each([
+    {
+      stage: "Beta",
+      environment: {},
+      runtimeName: "T3 Code Beta",
+      displayName: "Thor Agent",
+    },
+    {
+      stage: "Nightly",
+      environment: { appVersion: "1.2.3-nightly.20260920.2018" },
+      runtimeName: "T3 Code Nightly",
+      displayName: "Thor Agent",
+    },
+    {
+      stage: "Dev",
+      environment: { isPackaged: false, env: { VITE_DEV_SERVER_URL: "http://localhost:5173" } },
+      runtimeName: "T3 Code Dev",
+      displayName: "Thor Agent (Dev)",
+    },
+  ])(
+    "uses the Thor Agent display name and keeps the native storage identity for $stage",
+    ({ environment, runtimeName, displayName }) => {
       const calls: ElectronAppCalls = {
         setAboutPanelOptions: [],
         setDockIcon: [],
@@ -174,11 +193,11 @@ describe("DesktopAppIdentity", () => {
           const identity = yield* DesktopAppIdentity.DesktopAppIdentity;
           yield* identity.configure;
 
-          const runtimeName = calls.setName[0];
-          assert.isDefined(runtimeName);
-          assert.equal(runtimeName, `T3 Code ${stage}`);
-          assert.match(runtimeName.replaceAll(" ", ""), /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
-          assert.equal(calls.setAboutPanelOptions[0]?.applicationName, `T3 Code (${stage})`);
+          const actualRuntimeName = calls.setName[0];
+          assert.isDefined(actualRuntimeName);
+          assert.equal(actualRuntimeName, runtimeName);
+          assert.match(actualRuntimeName.replaceAll(" ", ""), /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/);
+          assert.equal(calls.setAboutPanelOptions[0]?.applicationName, displayName);
         }),
         { calls, environment },
       );
