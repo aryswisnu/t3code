@@ -199,6 +199,7 @@ import * as AnalyticsService from "../src/telemetry/AnalyticsService.ts";
 import * as TerminalManager from "../src/terminal/Manager.ts";
 import * as TextGenerators from "../src/textGeneration/TextGenerators.ts";
 import * as TriageService from "../src/triage/TriageService.ts";
+import * as JiraTicketLookup from "../src/jira/JiraTicketLookup.ts";
 import * as UsageLimitHistory from "../src/usage/UsageLimitHistory.ts";
 import * as UsageLimitSources from "../src/usage/UsageLimitSources.ts";
 import * as UsageService from "../src/usage/UsageService.ts";
@@ -1453,6 +1454,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
           streamChanges: Stream.fromQueue(providerChanges),
         }),
         Layer.mock(UsageLimitHistory.UsageLimitHistory)({}),
+        Layer.mock(JiraTicketLookup.JiraTicketLookup)({}),
         Layer.mock(UsageLimitSources.UsageLimitSources)({
           current: Effect.succeed([]),
           streamChanges: Stream.make([]),

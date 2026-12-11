@@ -242,6 +242,8 @@ import {
   IssueTrackerConnectionList,
   IssueUnavailableError,
   IssueUpdateInput,
+  JiraTicket,
+  JiraTicketInput,
   ThreadIssueKey,
 } from "./issue.ts";
 import {
@@ -682,6 +684,7 @@ export const WS_METHODS = {
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
   serverGetUsageLimitHistory: "server.getUsageLimitHistory",
+  serverGetJiraTicket: "server.getJiraTicket",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -1320,6 +1323,12 @@ const WsServerRefreshUsageRatesRpc = Rpc.make(WS_METHODS.serverRefreshUsageRates
 const WsServerGetUsageLimitHistoryRpc = Rpc.make(WS_METHODS.serverGetUsageLimitHistory, {
   payload: Schema.Struct({}),
   success: UsageLimitHistory,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerGetJiraTicketRpc = Rpc.make(WS_METHODS.serverGetJiraTicket, {
+  payload: JiraTicketInput,
+  success: JiraTicket,
   error: EnvironmentAuthorizationError,
 });
 
@@ -2784,6 +2793,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerGetUsageLimitHistoryRpc,
+  WsServerGetJiraTicketRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,

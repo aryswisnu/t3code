@@ -143,6 +143,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverRefreshUsageRates]: AuthDiagnosticsReadScope,
   // Readings of the limits that server config already shows to this scope.
   [WS_METHODS.serverGetUsageLimitHistory]: AuthOrchestrationReadScope,
+  // Ticket names and states for the thread details panel; the credential never leaves the server.
+  [WS_METHODS.serverGetJiraTicket]: AuthOrchestrationReadScope,
   [WS_METHODS.serverSignalProcess]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverReportClientActivity]: AuthOrchestrationReadScope,
   [WS_METHODS.scheduledTasksSubscribe]: AuthOrchestrationReadScope,

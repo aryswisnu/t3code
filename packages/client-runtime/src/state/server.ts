@@ -2641,6 +2641,10 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:usage-limit-history",
       tag: WS_METHODS.serverGetUsageLimitHistory,
     }),
+    jiraTicket: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:jira-ticket",
+      tag: WS_METHODS.serverGetJiraTicket,
+    }),
     checkOtlpEndpoint: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:check-otlp-endpoint",
       tag: WS_METHODS.serverCheckOtlpEndpoint,

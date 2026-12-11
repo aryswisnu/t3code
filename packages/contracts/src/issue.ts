@@ -757,3 +757,33 @@ export class IssueTrackerConnectionError extends Schema.TaggedError<IssueTracker
     return `${this.tracker} connection failed: ${this.detail}`;
   }
 }
+
+/** A Jira issue key as Jira writes it: `AI-4935`. */
+export const JiraTicketKey = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(64),
+  Schema.isPattern(/^[A-Z][A-Z0-9]+-\d+$/),
+);
+export type JiraTicketKey = typeof JiraTicketKey.Type;
+
+export const JiraTicketInput = Schema.Struct({ key: JiraTicketKey });
+export type JiraTicketInput = typeof JiraTicketInput.Type;
+
+/**
+ * A Jira ticket as the thread details panel shows it. Without a saved Jira credential, or when
+ * Jira cannot be read, only the key and its link are known.
+ */
+export const JiraTicket = Schema.Struct({
+  key: JiraTicketKey,
+  url: TrimmedNonEmptyString,
+  summary: Schema.NullOr(Schema.String),
+  status: Schema.NullOr(
+    Schema.Struct({
+      name: Schema.String,
+      /** Jira's status category: `new`, `indeterminate` or `done`. */
+      category: Schema.NullOr(Schema.String),
+    }),
+  ),
+  /** False when no Jira credential is saved in Settings. */
+  connected: Schema.Boolean,
+});
+export type JiraTicket = typeof JiraTicket.Type;
