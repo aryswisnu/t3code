@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a plain test that reads the committed catalogs.
+// oxlint-disable effecttsgo/node-builtin-import -- a plain test that reads the committed catalogs.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

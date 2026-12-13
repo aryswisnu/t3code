@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import type { ContextMenuItem } from "@t3tools/contracts";
+
 import {
+  buildSidebarThreadMenuItems,
   buildSubthreadActionMenuItems,
   buildThreadActionMenuItems,
   threadActionRequiresOperate,
@@ -10,7 +13,6 @@ import {
 const baseState: ThreadActionMenuState = {
   canOperate: true,
   branch: null,
-  projectFilter: null,
   isPinned: false,
   isSettled: false,
   autoSettleEnabled: true,
@@ -145,5 +147,37 @@ describe("buildSubthreadActionMenuItems", () => {
     const items = buildSubthreadActionMenuItems({ ...subthreadState, canOperate: false });
     expect(items.map((item) => item.id)).toEqual(["popout", "open-in-split", "copy"]);
     expect(items.every((item) => !item.disabled)).toBe(true);
+  });
+});
+
+describe("buildSidebarThreadMenuItems", () => {
+  it("keeps guest sharing, copying and triage open to read-only clients", () => {
+    const items = buildSidebarThreadMenuItems({
+      ...baseState,
+      canOperate: false,
+      canTriage: true,
+      grouped: false,
+      branch: "main",
+      canShareWithGuest: true,
+      canContinueElsewhere: true,
+      canMoveWorkspace: true,
+      confirmsDelete: true,
+    });
+    const disabled = (list: ReadonlyArray<ContextMenuItem>): string[] =>
+      list.flatMap((item) => [
+        ...(item.disabled ? [item.id] : []),
+        ...disabled(item.children ?? []),
+      ]);
+    expect(disabled(items)).toEqual([
+      "pin",
+      "rename",
+      "regenerate-title",
+      "organize",
+      "group",
+      "move-workspace",
+      "continue-elsewhere",
+      "archive",
+      "delete",
+    ]);
   });
 });

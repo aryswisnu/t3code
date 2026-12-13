@@ -2,7 +2,7 @@ import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts"
 import { isCompactionCommandName } from "@t3tools/shared/compactionCommand";
 import { msg } from "gt-react";
 
-import { getActiveLocale, m, type MessageResolver } from "../../i18n/messages";
+import { m, type MessageResolver } from "../../i18n/messages";
 import {
   resolveSelectableProviderInstanceEntry,
   type ProviderInstanceEntry,
@@ -44,7 +44,7 @@ export function hasAvailableCompactionProvider(input: {
 export function formatContextWindowCompactionMessage(
   autoCompactThreshold?: number | null,
   resolve: MessageResolver = m,
-  locale: string = getActiveLocale(),
+  locale?: string,
 ): string {
   if (typeof autoCompactThreshold === "number" && autoCompactThreshold > 0) {
     return resolve(
