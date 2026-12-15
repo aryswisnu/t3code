@@ -2699,3 +2699,96 @@ describe("MCP sign-in notices", () => {
     });
   });
 });
+
+describe("MessagesTimeline user message box and sticky question", () => {
+  it("draws the user's own words as a box with the time and actions on its top row", async () => {
+    setup();
+    await using screen = await renderTimeline([
+      message("Why does the build fail?"),
+      message(AGENT_MESSAGE, { createdBy: "agent", senderThreadId: SENDER_THREAD_ID }, "agent"),
+    ]);
+    const [own, agent] = await vi.waitFor(() => {
+      const bubbles = screen.container.querySelectorAll<HTMLElement>("[data-user-message-bubble]");
+      expect(bubbles).toHaveLength(2);
+      return [...bubbles];
+    });
+    expect(own!.dataset.userMessageVariant).toBe("box");
+    expect(own!.querySelector('button[aria-label="Copy message"]')).not.toBeNull();
+    expect(own!.querySelector("p.tabular-nums")).not.toBeNull();
+    // Another agent's message folds to a one-line bubble, not a box.
+    expect(agent!.dataset.userMessageVariant).toBe("bubble");
+  });
+
+  it("pins the latest question above the viewport and jumps back to it", async () => {
+    setup();
+    const props = baseProps();
+    const reply = Array.from({ length: 60 }, (_, line) => `Reply line ${line}`).join("\n\n");
+    const entries = [1, 2, 3].flatMap((turn) => [
+      message(`Question ${turn}`, {}, `question-${turn}`),
+      message(reply, { role: "assistant" }, `answer-${turn}`),
+    ]);
+    await using screen = await renderTimeline(entries, props);
+    const list = () => props.listRef.current!;
+    const viewport = () => list().getScrollableNode()!;
+    const sticky = () =>
+      screen.container.querySelector<HTMLElement>('[data-testid="timeline-sticky-question"]');
+    const rowIndex = (turn: number) =>
+      list()
+        .getState()
+        .data.findIndex(
+          (row) =>
+            (row as { kind: string; message?: { id: string } }).message?.id === `question-${turn}`,
+        );
+    const settle = () => act(() => viewport().dispatchEvent(new Event("scroll")));
+    // viewOffset is where the row's top lands below the viewport top; negative is above it.
+    const scrollQuestionTo = async (turn: number, viewOffset: number) => {
+      await vi.waitFor(async () => {
+        await act(() =>
+          list().scrollToIndex({ index: rowIndex(turn), animated: false, viewOffset }),
+        );
+        await settle();
+        const box = boxOf(turn);
+        expect(box).not.toBeNull();
+        const top = box!.getBoundingClientRect().top - viewport().getBoundingClientRect().top;
+        expect(Math.abs(top - viewOffset)).toBeLessThan(20);
+      });
+    };
+    const boxOf = (turn: number) =>
+      screen.container.querySelector<HTMLElement>(
+        `[data-message-id="question-${turn}"] [data-user-message-bubble]`,
+      );
+    await vi.waitFor(() => expect(rowIndex(3)).toBeGreaterThan(0));
+
+    await scrollQuestionTo(1, -200);
+    await vi.waitFor(() => expect(sticky()?.textContent).toBe("Question 1"));
+
+    // The next question pushes the header up before it takes its place.
+    await scrollQuestionTo(2, 40);
+    await vi.waitFor(() => {
+      expect(sticky()?.textContent).toBe("Question 1");
+      expect(sticky()!.parentElement!.style.transform).toMatch(/^translateY\(-\d/);
+    });
+
+    await scrollQuestionTo(2, -200);
+    await vi.waitFor(() => expect(sticky()?.textContent).toBe("Question 2"));
+
+    await act(() => {
+      viewport().scrollTop = 0;
+    });
+    await vi.waitFor(async () => {
+      await settle();
+      expect(sticky()).toBeNull();
+    });
+
+    await scrollQuestionTo(3, -400);
+    await vi.waitFor(() => expect(sticky()?.textContent).toBe("Question 3"));
+    await click(sticky()!);
+    await vi.waitFor(async () => {
+      await settle();
+      const top = boxOf(3)!.getBoundingClientRect().top - viewport().getBoundingClientRect().top;
+      expect(top).toBeGreaterThanOrEqual(24);
+      expect(top).toBeLessThan(48);
+      expect(sticky()?.textContent).not.toBe("Question 3");
+    });
+  });
+});

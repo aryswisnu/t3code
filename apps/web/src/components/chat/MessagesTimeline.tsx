@@ -26,7 +26,7 @@ import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
 import { WorkLogBlock } from "./WorkLog";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
-import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
+import { deriveTimelineMinimapItems, type TimelineMinimapItem } from "./timelineMinimapItems";
 import {
   type AssistantCitation,
   type EnvironmentId,
@@ -105,6 +105,7 @@ import {
   isTimelineMinimapTurnVisible,
   resolveTimelineMinimapVisibleRange,
   resolveTimelineMinimapHitStrip,
+  resolveTimelineStickyQuestion,
   TIMELINE_MINIMAP_TARGET_OFFSET,
   timelineTurnFoldRunIdsByEntryId,
   timelineRowHistoryEndOrdinal,
@@ -125,6 +126,7 @@ import { TimelineSystemDivider } from "./TimelineSystemDivider";
 
 import { forwardWheelToTimeline } from "./timelineMinimapWheel";
 import { TimelineMinimap } from "./TimelineMinimap";
+import { TimelineStickyQuestion } from "./TimelineStickyQuestion";
 import {
   type TimelineRowSharedState,
   type TimelineRowActivityState,
@@ -941,6 +943,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const [minimapHitStrip, setMinimapHitStrip] = useState({ left: 0, width: 0 });
   const [minimapCurrentIndex, setMinimapCurrentIndex] = useState<number | null>(null);
   const [minimapAtEnd, setMinimapAtEnd] = useState(false);
+  const [stickyQuestionId, setStickyQuestionId] = useState<string | null>(null);
+  const [stickyQuestionLane, setStickyQuestionLane] = useState({ left: 0, width: 0 });
+  const stickyQuestionFrameRef = useRef<HTMLDivElement | null>(null);
   const handleAnchorReady = (info: { anchorIndex: number | undefined }) => {
     if (anchorMessageId !== null && info.anchorIndex !== undefined) {
       onAnchorReady(anchorMessageId, info.anchorIndex);
@@ -967,6 +972,33 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const maintainVisibleContentPosition = {
     data: true,
     size: true,
+  };
+
+  const refreshStickyQuestion = (
+    state: NonNullable<ReturnType<NonNullable<LegendListRef["getState"]>>>,
+    scroll: number,
+    viewport: HTMLElement | undefined,
+  ) => {
+    const viewportTop = viewport?.getBoundingClientRect().top ?? 0;
+    const viewportHeight = viewport?.clientHeight ?? state.scrollLength;
+    // Cached positions are estimates until a row mounts; mounted rows measure their box exactly.
+    const topAt = (index: number) => {
+      const rowIndex = minimapItems[index]!.rowIndex;
+      const estimated = state.positionAtIndex(rowIndex) - scroll;
+      if (estimated > viewportHeight || estimated < -viewportHeight) return estimated;
+      const row: HTMLElement | undefined = state.elementAtIndex(rowIndex);
+      const box = row?.querySelector("[data-user-message-bubble]") ?? row;
+      return box ? box.getBoundingClientRect().top - viewportTop : estimated;
+    };
+    const frame = stickyQuestionFrameRef.current;
+    const stuck = resolveTimelineStickyQuestion(
+      minimapItems.length,
+      topAt,
+      frame?.offsetHeight ?? 0,
+    );
+    const nextId = stuck === null ? null : minimapItems[stuck.index]!.id;
+    setStickyQuestionId((current) => (current === nextId ? current : nextId));
+    if (frame) frame.style.transform = stuck?.offset ? `translateY(${stuck.offset}px)` : "";
   };
 
   const refreshMinimap = useStableCallback(() => {
@@ -1031,6 +1063,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       viewport !== undefined &&
         viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 1,
     );
+    refreshStickyQuestion(state, scroll, viewport);
   });
 
   const minimapRefreshFrameRef = useRef<number | null>(null);
@@ -1270,10 +1303,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
 
   const measureTimelineGutter = (viewportElement: HTMLElement) => {
     const lane = viewportElement.querySelector<HTMLElement>("[data-timeline-root]");
+    const laneRect = lane?.getBoundingClientRect();
     // ChatCanvas can shift the lane off center, so measure the gutter the minimap sits in.
-    const sideGutter = lane
-      ? lane.getBoundingClientRect().left - viewportElement.getBoundingClientRect().left
-      : 0;
+    const sideGutter = laneRect ? laneRect.left - viewportElement.getBoundingClientRect().left : 0;
+    const laneWidth = laneRect?.width ?? 0;
+    setStickyQuestionLane((current) =>
+      current.left === sideGutter && current.width === laneWidth
+        ? current
+        : { left: sideGutter, width: laneWidth },
+    );
     const nextHasPersistentGutter = resolveTimelineMinimapHasPersistentGutter(sideGutter);
     setMinimapHasPersistentGutter((current) =>
       current === nextHasPersistentGutter ? current : nextHasPersistentGutter,
@@ -1725,6 +1763,19 @@ const ConversationTimeline = memo(function ConversationTimeline({
     );
   }
 
+  const scrollToMinimapItem = (item: TimelineMinimapItem) => {
+    navigateTimeline();
+    void listRef.current?.scrollToIndex({
+      index: item.rowIndex,
+      animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+    });
+  };
+  const stickyQuestion =
+    stickyQuestionId === null
+      ? null
+      : (minimapItems.find((item) => item.id === stickyQuestionId) ?? null);
+
   return (
     <TooltipProvider>
       {activityAnnouncer}
@@ -1809,15 +1860,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
               atEnd={minimapAtEnd}
               stripMap={minimapStripMap}
               onWheel={forwardMinimapWheel}
-              onSelect={(item) => {
-                navigateTimeline();
-                void listRef.current?.scrollToIndex({
-                  index: item.rowIndex,
-                  animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-                  viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
-                });
-              }}
+              onSelect={scrollToMinimapItem}
             />
+            {stickyQuestion ? (
+              <TimelineStickyQuestion
+                item={stickyQuestion}
+                lane={stickyQuestionLane}
+                frameRef={stickyQuestionFrameRef}
+                onSelect={scrollToMinimapItem}
+              />
+            ) : null}
           </TooltipScrollDismissArea>
         </TimelineRowActivityCtx>
       </MarkdownFindContext>

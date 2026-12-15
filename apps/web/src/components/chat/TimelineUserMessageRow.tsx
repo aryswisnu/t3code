@@ -973,9 +973,49 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       </div>
     ) : null;
 
+  // The user's own words read as a full-width box with its meta on the top row;
+  // media, file cards, guests and other agents keep their own shapes.
+  const boxed =
+    !folded && !mediaOnly && !fileCardsOnly && !audioOnly && userMessage.attribution !== "guest";
   // Touch shows actions all the time, and narrow lanes have no room beside the
   // bubble, so both keep the actions on their own line.
-  const floatActions = row.groupedWithNext === true && !coarsePointer;
+  const floatActions = !boxed && row.groupedWithNext === true && !coarsePointer;
+  const timestamp = (
+    <SharedTooltipTrigger
+      render={<p className="text-muted-foreground text-xs tabular-nums" />}
+      label={formatChatTimestampTooltip(row.message.createdAt, ctx.timestampFormat, m)}
+    >
+      {formatDayAwareTimestamp(row.message.createdAt, ctx.timestampFormat, undefined, undefined, m)}
+    </SharedTooltipTrigger>
+  );
+  const actionButtons = (
+    <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
+      {typeof revertTurnCount === "number" && (
+        <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
+      )}
+      {copyText && (
+        <MessageCopyButton
+          text={contextClipboardFragment ? copyText : plainText}
+          {...(contextClipboardFragment
+            ? {
+                extraFlavors: {
+                  [COMPOSER_CONTEXT_CLIPBOARD_MIME]: contextClipboardFragment,
+                },
+              }
+            : {})}
+          variant="ghost"
+        />
+      )}
+      {promptLink !== null && (
+        <MessageCopyButton
+          text={promptLink}
+          label={gt`Copy prompt link`}
+          icon={LinkIcon}
+          variant="ghost"
+        />
+      )}
+    </div>
+  );
   const messageActions = (
     <div
       className={cn(
@@ -991,49 +1031,13 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           <T>Open thread</T>
         </InlineButton>
       ) : null}
-      <SharedTooltipTrigger
-        render={<p className="text-muted-foreground text-xs tabular-nums" />}
-        label={formatChatTimestampTooltip(row.message.createdAt, ctx.timestampFormat, m)}
-      >
-        {formatDayAwareTimestamp(
-          row.message.createdAt,
-          ctx.timestampFormat,
-          undefined,
-          undefined,
-          m,
-        )}
-      </SharedTooltipTrigger>
-      <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
-        {typeof revertTurnCount === "number" && (
-          <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
-        )}
-        {copyText && (
-          <MessageCopyButton
-            text={contextClipboardFragment ? copyText : plainText}
-            {...(contextClipboardFragment
-              ? {
-                  extraFlavors: {
-                    [COMPOSER_CONTEXT_CLIPBOARD_MIME]: contextClipboardFragment,
-                  },
-                }
-              : {})}
-            variant="ghost"
-          />
-        )}
-        {promptLink !== null && (
-          <MessageCopyButton
-            text={promptLink}
-            label={gt`Copy prompt link`}
-            icon={LinkIcon}
-            variant="ghost"
-          />
-        )}
-      </div>
+      {timestamp}
+      {actionButtons}
     </div>
   );
   return (
     <div
-      className="group @container flex flex-col items-end gap-1"
+      className={cn("group @container flex flex-col gap-1", boxed ? "items-start" : "items-end")}
       data-user-message-attribution={folded ? "agent" : undefined}
     >
       {userMessage.attribution === "t3code" ? (
@@ -1086,17 +1090,23 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       ) : null}
       <div
         className={cn(
-          "relative min-w-0 max-w-[80%] rounded-2xl text-message-foreground",
-          (mediaAboveText || filesAboveText || row.groupedWithPrevious) && "rounded-tr-md",
-          row.groupedWithNext && "rounded-br-md",
+          "relative min-w-0 text-message-foreground",
           BUBBLE_CHIP_CLASS_NAME,
-          userMessage.attribution === "guest"
-            ? guestBubbleClassName(false)
-            : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
-          !folded && !mediaOnly && !fileCardsOnly && !audioOnly && "p-3",
-          folded && expanded && "w-full",
+          boxed
+            ? "w-full rounded-md border border-border bg-message px-3 pt-1.5 pb-3"
+            : cn(
+                "max-w-[80%] rounded-2xl",
+                (mediaAboveText || filesAboveText || row.groupedWithPrevious) && "rounded-tr-md",
+                row.groupedWithNext && "rounded-br-md",
+                userMessage.attribution === "guest"
+                  ? guestBubbleClassName(false)
+                  : !mediaOnly && !fileCardsOnly && !audioOnly && "bg-message",
+                !folded && !mediaOnly && !fileCardsOnly && !audioOnly && "p-3",
+                folded && expanded && "w-full",
+              ),
         )}
         data-user-message-bubble=""
+        data-user-message-variant={boxed ? "box" : "bubble"}
       >
         {/* Outside the fold so a collapsed message still has a heading to navigate to. */}
         {mediaAboveText || filesAboveText ? null : (
@@ -1108,6 +1118,12 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                 : gt`${{ name: userMessage.guestName }} (guest)`}
           </MessageAuthorHeading>
         )}
+        {boxed ? (
+          <div className="mb-1 flex min-h-6 items-center justify-between gap-2">
+            {timestamp}
+            <div className={cn("flex", ACTIONS_REVEAL_CLASS_NAME)}>{actionButtons}</div>
+          </div>
+        ) : null}
         {folded ? (
           <FoldedMessageHeader
             icon={MessagesSquareIcon}
@@ -1261,7 +1277,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         ) : null}
       </div>
       <UserMessageProjectedStatus row={row} />
-      {!folded || expanded ? (
+      {!boxed && (!folded || expanded) ? (
         <div
           className={cn(
             "flex w-full max-w-[80%] justify-end pe-1",

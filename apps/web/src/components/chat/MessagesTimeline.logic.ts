@@ -316,6 +316,29 @@ export function workEntryIsVisibleInGroup(
 const TIMELINE_MINIMAP_ITEM_SPACING = 8;
 export const TIMELINE_MINIMAP_MIN_ITEMS = 2;
 export const TIMELINE_MINIMAP_TARGET_OFFSET = 24;
+// The next question pushes the header out by the time it reaches the row offset navigation
+// leaves, so the header never covers the question navigation lands on.
+const TIMELINE_STICKY_QUESTION_CLEARANCE = TIMELINE_MINIMAP_TARGET_OFFSET;
+
+/**
+ * The last user message whose box top has scrolled above the viewport, and how far up the next
+ * one pushes the sticky header. `topAt` gives each message's box top relative to the viewport.
+ */
+export function resolveTimelineStickyQuestion(
+  count: number,
+  topAt: (index: number) => number,
+  stickyHeight: number,
+): { readonly index: number; readonly offset: number } | null {
+  for (let index = count - 1; index >= 0; index -= 1) {
+    if (topAt(index) >= 0) continue;
+    const nextTop = index + 1 < count ? topAt(index + 1) : Number.POSITIVE_INFINITY;
+    return {
+      index,
+      offset: Math.min(0, nextTop - TIMELINE_STICKY_QUESTION_CLEARANCE - stickyHeight),
+    };
+  }
+  return null;
+}
 // Relative to the timeline, not the viewport, so an open terminal shrinks the rail and
 // endpoint previews (centered on their strip) still fit above and below it.
 const TIMELINE_MINIMAP_MAX_HEIGHT_CSS = "max(4rem, calc(100% - 14.75rem))";
