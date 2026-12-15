@@ -2732,6 +2732,8 @@ describe("MessagesTimeline user message box and sticky question", () => {
     const viewport = () => list().getScrollableNode()!;
     const sticky = () =>
       screen.container.querySelector<HTMLElement>('[data-testid="timeline-sticky-question"]');
+    const fade = () =>
+      screen.container.querySelector<HTMLElement>("[data-timeline-sticky-question-fade]");
     const rowIndex = (turn: number) =>
       list()
         .getState()
@@ -2761,12 +2763,22 @@ describe("MessagesTimeline user message box and sticky question", () => {
 
     await scrollQuestionTo(1, -200);
     await vi.waitFor(() => expect(sticky()?.textContent).toBe("Question 1"));
+    // Answer text fades out under the header, and the fade never takes the click.
+    expect(getComputedStyle(fade()!).pointerEvents).toBe("none");
+    const fadeBox = fade()!.getBoundingClientRect();
+    expect(fadeBox.top).toBeCloseTo(sticky()!.getBoundingClientRect().bottom, 0);
+    expect(fadeBox.height).toBeGreaterThan(0);
 
     // The next question pushes the header up before it takes its place.
     await scrollQuestionTo(2, 40);
     await vi.waitFor(() => {
       expect(sticky()?.textContent).toBe("Question 1");
       expect(sticky()!.parentElement!.style.transform).toMatch(/^translateY\(-\d/);
+      // The fade rides the pushed header.
+      expect(fade()!.getBoundingClientRect().top).toBeCloseTo(
+        sticky()!.getBoundingClientRect().bottom,
+        0,
+      );
     });
 
     await scrollQuestionTo(2, -200);
@@ -2778,6 +2790,7 @@ describe("MessagesTimeline user message box and sticky question", () => {
     await vi.waitFor(async () => {
       await settle();
       expect(sticky()).toBeNull();
+      expect(fade()).toBeNull();
     });
 
     await scrollQuestionTo(3, -400);

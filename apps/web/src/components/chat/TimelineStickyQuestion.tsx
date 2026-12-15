@@ -24,10 +24,10 @@ export function TimelineStickyQuestion({
   return (
     // Clips the header as it is pushed up, so it never covers what sits above the timeline.
     <div
-      className="pointer-events-none absolute top-0 z-20 overflow-hidden"
+      className="pointer-events-none absolute top-0 z-20 overflow-hidden pb-(--workspace-titlebar-scroll-fade-height)"
       style={{ left: lane.left, width: lane.width }}
     >
-      <div ref={frameRef} className="pt-1">
+      <div ref={frameRef} className="relative pt-1">
         <button
           type="button"
           aria-label={gt`Jump to message: ${{ text }}`}
@@ -37,6 +37,12 @@ export function TimelineStickyQuestion({
         >
           <span className="line-clamp-2 wrap-anywhere">{text}</span>
         </button>
+        {/* Answer text scrolling up under the header fades out instead of meeting its edge. */}
+        <div
+          aria-hidden
+          data-timeline-sticky-question-fade=""
+          className="pointer-events-none absolute inset-x-0 top-full h-(--workspace-titlebar-scroll-fade-height) bg-linear-to-b from-background to-transparent"
+        />
       </div>
     </div>
   );

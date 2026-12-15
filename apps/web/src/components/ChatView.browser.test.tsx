@@ -983,3 +983,50 @@ it("a nested subagent's breadcrumb links every ancestor and collapses the middle
     expect(router.history.location.pathname).toBe(`/${ENVIRONMENT_ID}/${root.id}`),
   );
 });
+
+it("nothing in the timeline reads through the context row and the strip below the composer", async () => {
+  const thread = threadWithHistory("thread-composer-floor", 1);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    persistComposerContextStrip: true,
+  });
+  await page.viewport(1400, 900);
+  // Backgrounds are the subject, so this test alone loads the app's stylesheet.
+  const { default: css } = await import("~/index.css?inline");
+  const stylesheet = document.head.appendChild(document.createElement("style"));
+  stylesheet.textContent = css;
+  using _stylesheet = { [Symbol.dispose]: () => stylesheet.remove() };
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+
+  const alphaOf = (color: string) => {
+    const context = document.createElement("canvas").getContext("2d")!;
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+    return context.getImageData(0, 0, 1, 1).data[3];
+  };
+  const overlay = document.querySelector<HTMLElement>('[data-chat-composer-overlay="true"]')!;
+  const timelineBackground = getComputedStyle(
+    document.querySelector(".messages-timeline-scroll")!.closest(".bg-background")!,
+  ).backgroundColor;
+  const strip = await vi.waitFor(() => {
+    const found = overlay.querySelector<HTMLElement>('[data-slot="composer-context-strip"]');
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  const fill = overlay.querySelector<HTMLElement>('[data-chat-composer-bottom-fill="true"]')!;
+  for (const region of [strip, fill]) {
+    const background = getComputedStyle(region).backgroundColor;
+    expect(alphaOf(background)).toBe(255);
+    expect(background).toBe(timelineBackground);
+  }
+});

@@ -4583,7 +4583,12 @@ export default function ChatView(props: ChatViewProps) {
                     </div>
                     <div
                       aria-hidden
-                      className="h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]"
+                      data-chat-composer-bottom-fill="true"
+                      className={cn(
+                        "h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]",
+                        // The timeline scrolls behind the composer; nothing should read through below it.
+                        !isDraftHeroState && "bg-background",
+                      )}
                     />
                   </div>
                 </div>
