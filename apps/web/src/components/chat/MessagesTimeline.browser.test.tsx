@@ -2778,6 +2778,10 @@ describe("MessagesTimeline user message box and sticky question", () => {
     // The pinned question sits on the right, like the box it repeats.
     expect(sticky()!.getBoundingClientRect().right).toBeCloseTo(fadeBox.right, 0);
     expect(sticky()!.getBoundingClientRect().width).toBeLessThan(fadeBox.width / 2);
+    // The band behind it is opaque, so answer text never shows beside the short question.
+    expect(getComputedStyle(sticky()!.parentElement!).backgroundColor).not.toMatch(
+      /^(transparent|rgba\(0, 0, 0, 0\))$/,
+    );
     expect(fadeBox.height).toBeGreaterThan(0);
 
     // The next question pushes the header up before it takes its place.

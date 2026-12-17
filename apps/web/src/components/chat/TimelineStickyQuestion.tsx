@@ -27,7 +27,7 @@ export function TimelineStickyQuestion({
       className="pointer-events-none absolute top-0 z-20 overflow-hidden pb-(--workspace-titlebar-scroll-fade-height)"
       style={{ left: lane.left, width: lane.width }}
     >
-      <div ref={frameRef} className="relative pt-1">
+      <div ref={frameRef} className="relative bg-background pt-1">
         <button
           type="button"
           aria-label={gt`Jump to message: ${{ text }}`}
