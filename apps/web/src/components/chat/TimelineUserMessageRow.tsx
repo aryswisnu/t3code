@@ -973,13 +973,13 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       </div>
     ) : null;
 
-  // The user's own words read as a content-width box with its meta on the top row;
+  // The user's own words read as a content-width box; its time and actions show on hover;
   // media, file cards, guests and other agents keep their own shapes.
   const boxed =
     !folded && !mediaOnly && !fileCardsOnly && !audioOnly && userMessage.attribution !== "guest";
   // Touch shows actions all the time, and narrow lanes have no room beside the
   // bubble, so both keep the actions on their own line.
-  const floatActions = !boxed && row.groupedWithNext === true && !coarsePointer;
+  const floatActions = (boxed || row.groupedWithNext === true) && !coarsePointer;
   const timestamp = (
     <SharedTooltipTrigger
       render={<p className="text-muted-foreground text-xs tabular-nums" />}
@@ -1093,7 +1093,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           "relative min-w-0 text-message-foreground",
           BUBBLE_CHIP_CLASS_NAME,
           boxed
-            ? "w-fit max-w-full rounded-md border border-border bg-message px-3 pt-1.5 pb-3"
+            ? "w-fit max-w-full rounded-md border border-border bg-message px-3 py-2"
             : cn(
                 "max-w-[80%] rounded-2xl",
                 (mediaAboveText || filesAboveText || row.groupedWithPrevious) && "rounded-tr-md",
@@ -1118,12 +1118,6 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                 : gt`${{ name: userMessage.guestName }} (guest)`}
           </MessageAuthorHeading>
         )}
-        {boxed ? (
-          <div className="mb-1 flex min-h-6 items-center justify-between gap-2">
-            {timestamp}
-            <div className={cn("flex", ACTIONS_REVEAL_CLASS_NAME)}>{actionButtons}</div>
-          </div>
-        ) : null}
         {folded ? (
           <FoldedMessageHeader
             icon={MessagesSquareIcon}
@@ -1277,7 +1271,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         ) : null}
       </div>
       <UserMessageProjectedStatus row={row} />
-      {!boxed && (!folded || expanded) ? (
+      {!folded || expanded ? (
         <div
           className={cn(
             "flex w-full max-w-[80%] justify-end pe-1",

@@ -2701,7 +2701,7 @@ describe("MCP sign-in notices", () => {
 });
 
 describe("MessagesTimeline user message box and sticky question", () => {
-  it("draws the user's own words as a box with the time and actions on its top row", async () => {
+  it("draws the user's own words as a box and shows its time and actions only on hover", async () => {
     setup();
     await using screen = await renderTimeline([
       message("Why does the build fail?"),
@@ -2713,8 +2713,18 @@ describe("MessagesTimeline user message box and sticky question", () => {
       return [...bubbles];
     });
     expect(own!.dataset.userMessageVariant).toBe("box");
-    expect(own!.querySelector('button[aria-label="Copy message"]')).not.toBeNull();
-    expect(own!.querySelector("p.tabular-nums")).not.toBeNull();
+    const time = own!.querySelector<HTMLElement>("p.tabular-nums");
+    expect(time).not.toBeNull();
+    // The box holds only the words; the time sits outside its frame and stays hidden until hover.
+    const timeBox = time!.getBoundingClientRect();
+    const ownBox = own!.getBoundingClientRect();
+    expect(timeBox.right <= ownBox.left || timeBox.top >= ownBox.bottom).toBe(true);
+    let revealer: HTMLElement | null = time!;
+    while (revealer && !revealer.className.includes("group-hover:opacity-100")) {
+      revealer = revealer.parentElement;
+    }
+    expect(revealer).not.toBeNull();
+    expect(getComputedStyle(revealer!).opacity).toBe("0");
     // A short question keeps a box as wide as its words, not as wide as the timeline.
     expect(own!.getBoundingClientRect().width).toBeLessThan(
       own!.parentElement!.getBoundingClientRect().width / 2,
