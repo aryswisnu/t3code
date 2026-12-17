@@ -2719,6 +2719,10 @@ describe("MessagesTimeline user message box and sticky question", () => {
     expect(own!.getBoundingClientRect().width).toBeLessThan(
       own!.parentElement!.getBoundingClientRect().width / 2,
     );
+    expect(own!.getBoundingClientRect().right).toBeCloseTo(
+      own!.parentElement!.getBoundingClientRect().right,
+      0,
+    );
     // Another agent's message folds to a one-line bubble, not a box.
     expect(agent!.dataset.userMessageVariant).toBe("bubble");
   });
@@ -2771,6 +2775,9 @@ describe("MessagesTimeline user message box and sticky question", () => {
     expect(getComputedStyle(fade()!).pointerEvents).toBe("none");
     const fadeBox = fade()!.getBoundingClientRect();
     expect(fadeBox.top).toBeCloseTo(sticky()!.getBoundingClientRect().bottom, 0);
+    // The pinned question sits on the right, like the box it repeats.
+    expect(sticky()!.getBoundingClientRect().right).toBeCloseTo(fadeBox.right, 0);
+    expect(sticky()!.getBoundingClientRect().width).toBeLessThan(fadeBox.width / 2);
     expect(fadeBox.height).toBeGreaterThan(0);
 
     // The next question pushes the header up before it takes its place.
