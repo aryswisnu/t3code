@@ -31,7 +31,7 @@ export function TimelineStickyQuestion({
         <button
           type="button"
           aria-label={gt`Jump to message: ${{ text }}`}
-          className="pointer-events-auto block w-full cursor-pointer rounded-md border border-border bg-message px-3 py-1.5 text-left text-message-foreground text-sm leading-5 shadow-sm hover:border-ring/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+          className="pointer-events-auto block w-fit max-w-full cursor-pointer rounded-md border border-border bg-message px-3 py-1.5 text-left text-message-foreground text-sm leading-5 shadow-sm hover:border-ring/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
           data-testid="timeline-sticky-question"
           onClick={() => onSelect(item)}
         >

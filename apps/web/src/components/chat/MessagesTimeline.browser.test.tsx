@@ -2715,6 +2715,10 @@ describe("MessagesTimeline user message box and sticky question", () => {
     expect(own!.dataset.userMessageVariant).toBe("box");
     expect(own!.querySelector('button[aria-label="Copy message"]')).not.toBeNull();
     expect(own!.querySelector("p.tabular-nums")).not.toBeNull();
+    // A short question keeps a box as wide as its words, not as wide as the timeline.
+    expect(own!.getBoundingClientRect().width).toBeLessThan(
+      own!.parentElement!.getBoundingClientRect().width / 2,
+    );
     // Another agent's message folds to a one-line bubble, not a box.
     expect(agent!.dataset.userMessageVariant).toBe("bubble");
   });

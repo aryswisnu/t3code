@@ -973,7 +973,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       </div>
     ) : null;
 
-  // The user's own words read as a full-width box with its meta on the top row;
+  // The user's own words read as a content-width box with its meta on the top row;
   // media, file cards, guests and other agents keep their own shapes.
   const boxed =
     !folded && !mediaOnly && !fileCardsOnly && !audioOnly && userMessage.attribution !== "guest";
@@ -1093,7 +1093,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           "relative min-w-0 text-message-foreground",
           BUBBLE_CHIP_CLASS_NAME,
           boxed
-            ? "w-full rounded-md border border-border bg-message px-3 pt-1.5 pb-3"
+            ? "w-fit max-w-full rounded-md border border-border bg-message px-3 pt-1.5 pb-3"
             : cn(
                 "max-w-[80%] rounded-2xl",
                 (mediaAboveText || filesAboveText || row.groupedWithPrevious) && "rounded-tr-md",
