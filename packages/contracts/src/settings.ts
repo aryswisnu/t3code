@@ -1670,6 +1670,10 @@ export const ServerSettings = Schema.Struct({
     ),
   ),
   threadTitleInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  /** Titles a thread with this model when it runs on the keyed provider instance, such as a local one. */
+  threadTitleModelByProvider: Schema.Record(ProviderInstanceId, ModelSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   branchNamingMode: BranchNamingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("static" as const)),
   ),

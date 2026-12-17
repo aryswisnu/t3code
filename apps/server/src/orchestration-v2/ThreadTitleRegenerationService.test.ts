@@ -50,6 +50,7 @@ const adapter = {
 function makeHarness(
   options: {
     readonly generateTitle?: TextGeneration.TextGeneration["Service"]["generateThreadTitle"];
+    readonly settings?: ProviderReplayHarness.ProviderReplayLayerOptions["settings"];
   } = {},
 ) {
   const layerDatabase = SqlitePersistence.layerMemory;
@@ -63,6 +64,7 @@ function makeHarness(
       databaseLayer: layerDatabase,
       runEffectWorker: false,
       textGeneration: { generateThreadTitle },
+      ...(options.settings === undefined ? {} : { settings: options.settings }),
     },
   );
   const createdAt = "2026-06-20T00:00:00.000Z";
@@ -425,6 +427,52 @@ describe("ThreadTitleRegenerationService", () => {
         assert.equal(renamed.thread.title, "Manual title");
         assert.isNotOk(renamed.thread.titleRegeneration);
       }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  it.effect("titles a thread with its provider's title model, else the default one", () =>
+    Effect.gen(function* () {
+      const defaultTitleModel = {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-haiku-5-5",
+      };
+      const localTitleModel = {
+        instanceId: ProviderInstanceId.make("localSplash"),
+        model: "local/qwen4-uncensored",
+      };
+      // A thread on a local model must not send its prompt to a cloud title model.
+      for (const [name, byProvider, expected] of [
+        ["mapped", { [modelSelection.instanceId]: localTitleModel }, localTitleModel],
+        ["unmapped", { [ProviderInstanceId.make("other")]: localTitleModel }, defaultTitleModel],
+      ] as const) {
+        const harness = makeHarness({
+          settings: {
+            textGenerationModelSelection: defaultTitleModel,
+            threadTitleModelByProvider: byProvider,
+          },
+        });
+        yield* Effect.gen(function* () {
+          const titleRegeneration = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+          const threadId = yield* createThread({
+            command: `command:title:by-provider:${name}:create`,
+            thread: `thread:title:by-provider:${name}`,
+          });
+          yield* dispatchUserMessage({
+            command: `command:title:by-provider:${name}:message`,
+            threadId,
+            text: "Probe the staging login form",
+          });
+          const requestId = yield* armRegeneration({
+            command: `command:title:by-provider:${name}:1`,
+            threadId,
+          });
+
+          yield* titleRegeneration.execute({ threadId, requestId, kind: { type: "regenerate" } });
+
+          const used = harness.generateThreadTitle.mock.calls[0]?.[0]?.modelSelection;
+          assert.deepEqual({ instanceId: used?.instanceId, model: used?.model }, expected);
+        }).pipe(Effect.provide(harness.layer));
+      }
     }),
   );
 
