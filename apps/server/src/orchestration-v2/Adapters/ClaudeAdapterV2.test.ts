@@ -367,6 +367,30 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.isNull(bare.extraArgs?.["plugin-dir"]);
   });
 
+  it("appends a bot thread's persona to the system prompt, and nothing for other threads", () => {
+    const base = {
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "native-bot",
+      resume: false,
+      cwd: "/workspace",
+      settings: AUTO_COMPACT_CLAUDE_SETTINGS,
+    };
+    const append = (options: ReturnType<typeof ClaudeAdapterV2.makeClaudeQueryOptions>) =>
+      (options.systemPrompt as { readonly append: string }).append;
+    const plain = append(ClaudeAdapterV2.makeClaudeQueryOptions(base));
+    const bot = append(
+      ClaudeAdapterV2.makeClaudeQueryOptions({
+        ...base,
+        botInstructions: "## You are Release Bot (@release-bot)\n\nYou cut releases.",
+      }),
+    );
+    assert.notInclude(plain, "Release Bot");
+    assert.strictEqual(
+      bot,
+      `${plain}\n\n## You are Release Bot (@release-bot)\n\nYou cut releases.`,
+    );
+  });
+
   it("makes a resumed Claude session wait for its MCP servers before the first request", () => {
     const appThread = {
       lineage: {

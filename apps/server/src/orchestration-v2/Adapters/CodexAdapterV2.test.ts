@@ -270,6 +270,41 @@ describe("CodexAdapterV2 runtime policy", () => {
     }),
   );
 
+  it.effect("sends a bot thread's persona as numbered context entries within the size cap", () =>
+    Effect.gen(function* () {
+      const build = (botInstructions?: string) =>
+        CodexAdapterV2.buildCodexTurnStartParams({
+          nativeThreadId: "native-bot",
+          codexInput: [{ type: "text", text: "test" }],
+          runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: null },
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          hasT3Mcp: true,
+          ...(botInstructions === undefined ? {} : { botInstructions }),
+        });
+      const plain = yield* build();
+      assert.isFalse(
+        Object.keys(plain.additionalContext ?? {}).some((key) => key.startsWith("t3_code_bot")),
+      );
+
+      const persona = `You are Release Bot.\n${"é".repeat(3_000)}`;
+      const bot = yield* build(persona);
+      const botKeys = Object.keys(bot.additionalContext ?? {}).filter((key) =>
+        key.startsWith("t3_code_bot"),
+      );
+      assert.deepEqual(botKeys, ["t3_code_bot_01", "t3_code_bot_02"]);
+      const values = botKeys.map((key) => bot.additionalContext?.[key]?.value ?? "");
+      assert.strictEqual(values.join(""), persona);
+      for (const value of values) {
+        assert.isAtMost(Buffer.byteLength(value, "utf8"), 4_000);
+      }
+      // The rest of the context is the same with or without a bot.
+      assert.deepEqual(
+        Object.keys(bot.additionalContext ?? {}).filter((key) => !key.startsWith("t3_code_bot")),
+        Object.keys(plain.additionalContext ?? {}),
+      );
+    }),
+  );
+
   it.effect("sends MCP app model context as untrusted Codex context", () =>
     Effect.gen(function* () {
       const policy = { runtimeMode: "full-access", interactionMode: "default", cwd: null } as const;
