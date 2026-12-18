@@ -68,6 +68,8 @@ import * as ThreadLaunchService from "./ThreadLaunchService.ts";
 import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
+import * as BotService from "../bots/BotService.ts";
+import * as BotThreads from "../bots/BotThreads.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
@@ -315,9 +317,17 @@ const layerSecretRequestsProvided = SecretRequests.layer.pipe(
 const layerFeedbackStoreProvided = FeedbackStore.layer.pipe(
   Layer.provide(layerThreadManagementProvided),
 );
+const layerBotThreadsProvided = BotThreads.layer.pipe(
+  Layer.provide(
+    Layer.mergeAll(layerThreadLaunchProvided, layerThreadManagementProvided).pipe(
+      Layer.provideMerge(layerProjectService),
+    ),
+  ),
+);
 const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      layerBotThreadsProvided,
       layerThreadLaunchProvided,
       layerThreadManagementProvided,
       layerManagedProjectFoldersProvided,
@@ -418,6 +428,8 @@ const layerLeaves = Layer.mergeAll(
   TextGeneration.layer.pipe(Layer.provide(ProviderInstallationGate.layer)),
   // Terminal launch restores through it, so turn start still runs setup.
   layerThreadWorktreeRestore,
+  // Turn starts read bot personas from it, and bot RPCs and schedules share it.
+  BotService.layer,
 );
 
 export const layer = layerCore.pipe(Layer.provideMerge(layerLeaves));
@@ -431,6 +443,7 @@ export const layerProduction = Layer.mergeAll(
   layerThreadLaunchProvided,
   layerThreadImportProvided,
   layerScheduledTaskProvided,
+  layerBotThreadsProvided,
   layerWorkflowsProvided,
   layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,
