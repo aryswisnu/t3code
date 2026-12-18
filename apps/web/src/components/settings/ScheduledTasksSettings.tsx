@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import type {
+  BotId,
   EnvironmentId,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   ProjectId,
@@ -90,6 +91,8 @@ import { usePaginatedBranches, useThreadSearch } from "../../state/queries";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { threadFamilies } from "../../state/threads";
+import { useBots } from "../../state/bots";
+import { BotAvatar } from "../bots/BotAvatar";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { WorktreeBaseBranchPicker } from "../WorktreeBaseBranchPicker";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
@@ -218,6 +221,7 @@ const EMPTY_DRAFT: DraftState = {
   runtimeMode: "full-access",
   interactionMode: "default",
   gateScript: "",
+  botId: "",
   signatureEnabled: false,
   ...WEBHOOK_SIGNATURE_DEFAULTS,
   signatureSecret: "",
@@ -1640,6 +1644,7 @@ function ScheduledTaskEditorForm({
   const upsertTask = useAtomCommand(serverEnvironment.upsertScheduledTask, {
     label: "scheduled task upsert",
   });
+  const bots = useBots(environmentId);
   const webhookDenial = managedCapabilityDenial(
     useManagedPolicy(environmentId),
     "webhookTasks",
@@ -1820,6 +1825,7 @@ function ScheduledTaskEditorForm({
         draft.runtimeMode,
       interactionMode: draft.interactionMode,
       ...(offersGateScripts ? { gateScript: draft.gateScript.trim() || null } : {}),
+      botId: draft.botId === "" ? null : (draft.botId as BotId),
       creationSource: "web",
     };
     // Lock before React renders, and keep successful creates locked until the form closes.
@@ -2069,6 +2075,40 @@ function ScheduledTaskEditorForm({
               }
             />
           </Field>
+
+          {bots.length > 0 || draft.botId !== "" ? (
+            <Field label={gt`Run as bot`} htmlFor="scheduled-task-bot">
+              <Select
+                value={draft.botId}
+                onValueChange={(botId) =>
+                  setDraft((current) => ({ ...current, botId: botId ?? "" }))
+                }
+              >
+                <SelectTrigger size="sm" id="scheduled-task-bot">
+                  <SelectValue>
+                    {(botId: string) =>
+                      botId === ""
+                        ? gt`None`
+                        : (bots.find((bot) => bot.id === botId)?.name ?? gt`Deleted bot`)
+                    }
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup>
+                  <SelectItem value="">
+                    <T>None</T>
+                  </SelectItem>
+                  {bots.map((bot) => (
+                    <SelectItem key={bot.id} value={bot.id} label={bot.name}>
+                      <span className="flex items-center gap-2">
+                        <BotAvatar avatar={bot.avatar} color={bot.color} />
+                        <span className="truncate">{bot.name}</span>
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            </Field>
+          ) : null}
 
           <Field label={gt`Model`}>
             <div className="flex flex-wrap items-center gap-1.5">
