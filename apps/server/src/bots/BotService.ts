@@ -66,7 +66,7 @@ export class BotService extends Context.Service<
   }
 >()("t3/bots/BotService") {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;

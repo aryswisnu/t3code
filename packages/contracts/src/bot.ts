@@ -14,7 +14,7 @@ import { ModelSelection } from "./modelSelection.ts";
 import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
 
 export const BOT_MEMORY_MAX_BYTES = 16 * 1024;
-export const BOT_ROLE_MAX_CHARS = 8_000;
+const BOT_ROLE_MAX_CHARS = 8_000;
 
 /** What `@slug` mentions name: lowercase letters, digits and inner dashes. */
 export const BotSlug = TrimmedNonEmptyString.check(

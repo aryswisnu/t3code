@@ -82,7 +82,7 @@ export class BotThreads extends Context.Service<
   }
 >()("t3/bots/BotThreads") {}
 
-export const make = Effect.gen(function* () {
+const make = Effect.gen(function* () {
   const bots = yield* BotService.BotService;
   const projects = yield* ProjectService.ProjectService;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
