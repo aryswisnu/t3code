@@ -152,6 +152,8 @@ export interface DraftState {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly gateScript: string;
+  /** The bot the task runs as; empty runs it as a plain agent. */
+  readonly botId: string;
   readonly signatureEnabled: boolean;
   readonly signatureHeader: string;
   readonly signatureEncoding: "hex" | "base64";
@@ -357,6 +359,7 @@ export function taskToDraft(task: ScheduledTask): DraftState {
     runtimeMode: task.runtimeMode,
     interactionMode: task.interactionMode,
     gateScript: task.gateScript ?? "",
+    botId: task.botId ?? "",
     ...(schedule.type === "webhook" && schedule.signature !== null
       ? {
           signatureEnabled: true,

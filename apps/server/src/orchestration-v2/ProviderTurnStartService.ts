@@ -11,6 +11,7 @@ import {
   withMessageSenderNote,
   type CheckpointId,
   type MessageId,
+  type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2ExecutionNode,
@@ -64,6 +65,8 @@ import {
   type PreparedBackgroundCompaction,
 } from "./BackgroundCompaction.ts";
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
+import * as BotService from "../bots/BotService.ts";
+import { botInlineNote, botSystemInstructions } from "../bots/botInstructions.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import { canForkBusySourceNatively, isActiveRun } from "./CommandPolicy.ts";
@@ -478,6 +481,20 @@ export const layer: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const backgroundCompactions = yield* BackgroundCompactionService.BackgroundCompactions;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
+    const bots = yield* Effect.serviceOption(BotService.BotService);
+    // Read at every turn start, so a session that starts later sees the latest memory.
+    const readBotInstructions = (thread: OrchestrationV2AppThread) => {
+      const botId = thread.lineage.botId;
+      if (botId === undefined || Option.isNone(bots)) return Effect.undefined;
+      return bots.value.instructions(botId).pipe(
+        Effect.map((text) => text ?? undefined),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not read bot instructions", { botId, cause }).pipe(
+            Effect.as(undefined),
+          ),
+        ),
+      );
+    };
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -1752,6 +1769,8 @@ export const layer: Layer.Layer<
         session.driver === "claudeAgent" ||
         session.providerSession.capabilities.turns.supportsNativeGoals === true;
       const goalCommand = goalDriver && parseGoalCommand(providerMessage) !== null;
+      const botInstructions = yield* readBotInstructions(projection.thread);
+      const botSystemContext = botSystemInstructions(botInstructions, session.driver);
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
       const userText =
         run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)
@@ -2734,7 +2753,19 @@ export const layer: Layer.Layer<
         budget,
       } = handoffContext;
       const retryHandoff = resumedRetryHandoff ?? (yield* prepareRetryHandoff(handoffContext));
+      const nativeThreadHasTurns =
+        nativeInputRunIds.size > 0 ||
+        (legacyInputRunIds.size > 0 &&
+          sameNativeThread &&
+          !acceptedAttempts.some((source) => source.nativeThreadId !== undefined));
+      const botNote = botInlineNote({
+        instructions: botInstructions,
+        driver: session.driver,
+        nativeThreadHasTurns,
+        slashCommand,
+      });
       const carriesPendingContext =
+        botNote !== "" ||
         effectiveHandoffs.length > 0 ||
         retryHandoff.handoffs.length > 0 ||
         retryHandoff.attachments.length > 0 ||
@@ -3023,7 +3054,7 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const context = [delivery.context, sideChatContext, restartNote]
+          const context = [compact ? "" : botNote, delivery.context, sideChatContext, restartNote]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -3276,11 +3307,8 @@ export const layer: Layer.Layer<
         ),
         providerTurnOrdinal: nextProviderTurnOrdinal(projection, providerThread.id, attempt.id),
         resume: manualResume && unsentResumeMessage === undefined,
-        nativeThreadHasTurns:
-          nativeInputRunIds.size > 0 ||
-          (legacyInputRunIds.size > 0 &&
-            sameNativeThread &&
-            !acceptedAttempts.some((source) => source.nativeThreadId !== undefined)),
+        nativeThreadHasTurns,
+        ...(botSystemContext === undefined ? {} : { botInstructions: botSystemContext }),
         readLatestProviderTurnOrdinal: runControls.readLatestProviderTurnOrdinal,
         shouldStartProviderTurn: runControls.shouldStartProviderTurn,
         shouldFinalizeRun: runControls.shouldFinalizeRun,

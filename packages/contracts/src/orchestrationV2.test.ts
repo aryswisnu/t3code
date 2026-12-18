@@ -3,6 +3,7 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
 import {
+  BotId,
   EnvironmentId,
   MessageId,
   NodeId,
@@ -15,6 +16,7 @@ import {
   TurnItemId,
 } from "./index.ts";
 import {
+  isListedThreadLineage,
   latestProviderTurnForAttempt,
   repositoryRewindCheckpoint,
   OrchestrationV2ProviderCapabilities,
@@ -45,6 +47,13 @@ const decodeOrchestrationV2ProviderCapabilities = Schema.decodeUnknownSync(
 );
 
 describe("orchestration V2 contracts", () => {
+  it("keeps bot threads out of the thread list", () => {
+    const threadId = ThreadId.make("thread-root");
+    const root = { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId };
+    expect(isListedThreadLineage(root)).toBe(true);
+    expect(isListedThreadLineage({ ...root, botId: BotId.make("bot-a") })).toBe(false);
+  });
+
   it("decodes thread event types from a newer server as skippable items", () => {
     const decodeWireItems = Schema.decodeUnknownSync(
       Schema.toCodecJson(Schema.Array(OrchestrationV2RpcSchemas.subscribeThread.output)),

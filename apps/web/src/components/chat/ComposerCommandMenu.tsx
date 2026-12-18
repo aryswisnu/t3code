@@ -37,6 +37,7 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
+import { BotAvatar } from "../bots/BotAvatar";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 
 export type ComposerCommandItem =
@@ -91,6 +92,15 @@ export type ComposerCommandItem =
       type: "environment";
       environmentId: EnvironmentId;
       machine: EnvironmentMachineKind;
+      label: string;
+      description: string;
+    }
+  | {
+      id: string;
+      type: "bot";
+      slug: string;
+      avatar: string;
+      color: string;
       label: string;
       description: string;
     }
@@ -357,6 +367,13 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           className="size-4 shrink-0 text-secondary-label"
         />
       ) : null}
+      {props.item.type === "bot" ? (
+        <BotAvatar
+          avatar={props.item.avatar}
+          color={props.item.color}
+          className="size-4 text-2xs"
+        />
+      ) : null}
       {props.item.type === "model" ? (
         <ProviderInstanceIcon
           driverKind={props.item.driverKind}
@@ -399,6 +416,11 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           </TooltipTrigger>
           <TooltipPopup>{props.item.description}</TooltipPopup>
         </Tooltip>
+        {props.item.type === "bot" ? (
+          <Badge className="ms-auto" variant="secondary">
+            {m(BOT_BADGE_LABEL)}
+          </Badge>
+        ) : null}
         {skillSourceKind ? (
           <SkillSourceBadge
             kind={skillSourceKind}
@@ -414,6 +436,8 @@ export function composerSuggestionOptionId(listId: string, itemId: string): stri
   // JSON escapes lone UTF-16 surrogates before URI encoding without losing identity.
   return `${listId}-${encodeURIComponent(JSON.stringify(itemId))}`;
 }
+
+const BOT_BADGE_LABEL = msg({ context: "composer mention badge" })`Bot`;
 
 const LISTBOX_LABEL_BY_TRIGGER: Record<ComposerTriggerKind, string> = {
   path: msg("Files and folders"),

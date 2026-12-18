@@ -1,5 +1,5 @@
 import { threadKey } from "@t3tools/client-runtime/state/entities";
-import { EnvironmentId, isListedThreadLineage, ThreadId } from "@t3tools/contracts";
+import { BotId, EnvironmentId, isListedThreadLineage, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -16,6 +16,7 @@ function shell(
   overrides: {
     sideChat?: true;
     workflowStep?: true;
+    bot?: true;
     archived?: true;
     createdAt?: string;
     latestUserMessageAt?: string;
@@ -38,6 +39,7 @@ function shell(
       rootThreadId: ThreadId.make("root"),
       ...(overrides.sideChat ? { sideChat: true } : {}),
       ...(overrides.workflowStep ? { workflowStep: true } : {}),
+      ...(overrides.bot ? { botId: BotId.make("reviewer") } : {}),
     },
   };
 }
@@ -85,6 +87,15 @@ describe("subagentChildrenByParent", () => {
       "early",
     ]);
     expect(children.has(key("early"))).toBe(false);
+  });
+
+  it("leaves out bot threads, which live under their bot in the Bots view", () => {
+    const children = subagentChildrenByParent([
+      shell("root", null),
+      shell("helper", "root"),
+      shell("bot-task", "root", { bot: true }),
+    ]);
+    expect(children.get(key("root"))?.map((thread) => thread.id)).toEqual(["helper"]);
   });
 
   it("nests side chats only where the thread lists leave them out", () => {

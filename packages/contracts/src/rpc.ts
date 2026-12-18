@@ -473,6 +473,22 @@ import {
   WorkflowRunsSubscribeInput,
 } from "./workflow.ts";
 import {
+  BotCreateInput,
+  BotDeleteResult,
+  BotEnsureHomeThreadInput,
+  BotEnsureHomeThreadResult,
+  BotError,
+  BotIdInput,
+  BotListInput,
+  BotListResult,
+  BotMemory,
+  BotMentionInput,
+  BotMentionResult,
+  BotMutationResult,
+  BotUpdateInput,
+  BotWriteMemoryInput,
+} from "./bot.ts";
+import {
   ScheduledTaskDeleteInput,
   ScheduledTaskDeleteResult,
   ScheduledTaskError,
@@ -696,6 +712,15 @@ export const WS_METHODS = {
   workflowsGetDefinition: "workflows.getDefinition",
   workflowsSaveDefinition: "workflows.saveDefinition",
   workflowsDeleteDefinition: "workflows.deleteDefinition",
+
+  botsList: "bots.list",
+  botsCreate: "bots.create",
+  botsUpdate: "bots.update",
+  botsDelete: "bots.delete",
+  botsReadMemory: "bots.readMemory",
+  botsWriteMemory: "bots.writeMemory",
+  botsEnsureHomeThread: "bots.ensureHomeThread",
+  botsMention: "bots.mention",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
@@ -2619,6 +2644,48 @@ const WsWorkflowsDeleteDefinitionRpc = Rpc.make(WS_METHODS.workflowsDeleteDefini
   error: EnvironmentAuthorizationError,
 });
 
+const BotRpcError = Schema.Union([BotError, EnvironmentAuthorizationError]);
+const WsBotsListRpc = Rpc.make(WS_METHODS.botsList, {
+  payload: BotListInput,
+  success: BotListResult,
+  error: BotRpcError,
+});
+const WsBotsCreateRpc = Rpc.make(WS_METHODS.botsCreate, {
+  payload: BotCreateInput,
+  success: BotMutationResult,
+  error: BotRpcError,
+});
+const WsBotsUpdateRpc = Rpc.make(WS_METHODS.botsUpdate, {
+  payload: BotUpdateInput,
+  success: BotMutationResult,
+  error: BotRpcError,
+});
+const WsBotsDeleteRpc = Rpc.make(WS_METHODS.botsDelete, {
+  payload: BotIdInput,
+  success: BotDeleteResult,
+  error: BotRpcError,
+});
+const WsBotsReadMemoryRpc = Rpc.make(WS_METHODS.botsReadMemory, {
+  payload: BotIdInput,
+  success: BotMemory,
+  error: BotRpcError,
+});
+const WsBotsWriteMemoryRpc = Rpc.make(WS_METHODS.botsWriteMemory, {
+  payload: BotWriteMemoryInput,
+  success: BotMemory,
+  error: BotRpcError,
+});
+const WsBotsEnsureHomeThreadRpc = Rpc.make(WS_METHODS.botsEnsureHomeThread, {
+  payload: BotEnsureHomeThreadInput,
+  success: BotEnsureHomeThreadResult,
+  error: BotRpcError,
+});
+const WsBotsMentionRpc = Rpc.make(WS_METHODS.botsMention, {
+  payload: BotMentionInput,
+  success: BotMentionResult,
+  error: BotRpcError,
+});
+
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -2813,6 +2880,14 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsGetDefinitionRpc,
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
+  WsBotsListRpc,
+  WsBotsCreateRpc,
+  WsBotsUpdateRpc,
+  WsBotsDeleteRpc,
+  WsBotsReadMemoryRpc,
+  WsBotsWriteMemoryRpc,
+  WsBotsEnsureHomeThreadRpc,
+  WsBotsMentionRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,

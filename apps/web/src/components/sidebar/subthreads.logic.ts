@@ -49,7 +49,7 @@ function nestingParentKey(
 /**
  * Subagent children, side chats, and tasks linked environments run, by their parent's thread key,
  * latest activity first, by the same timestamp each row shows. Workflow steps open inside their
- * run's view, so they are left out.
+ * run's view and bot threads under their bot, so they are left out.
  */
 export function subagentChildrenByParent<T extends SubthreadShell>(
   threads: readonly T[],
@@ -58,7 +58,8 @@ export function subagentChildrenByParent<T extends SubthreadShell>(
   const byParent = new Map<string, T[]>();
   for (const thread of threads) {
     const { lineage } = thread;
-    if (thread.archivedAt !== null || lineage.workflowStep === true) continue;
+    if (thread.archivedAt !== null || lineage.workflowStep === true || lineage.botId !== undefined)
+      continue;
     const parentKey = nestingParentKey(thread, delegatedUnderParent);
     if (parentKey === null) continue;
     const siblings = byParent.get(parentKey);

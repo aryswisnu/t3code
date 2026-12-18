@@ -276,6 +276,8 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import { SidebarBots } from "./sidebar/SidebarBots";
+import { SidebarViewSwitch, type SidebarView } from "./sidebar/SidebarViewSwitch";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
   composerDraftHasUserContent,
@@ -1072,6 +1074,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Row callbacks capture only the handler; the rest of the context changes with the route.
   const { handleNewThread } = newThreadContext;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const [sidebarView, setSidebarView] = useState<SidebarView>("threads");
   const clearSelection = useThreadSelectionStore((s) => s.clearSelection);
   const toggleThreadSelection = useThreadSelectionStore((s) => s.toggleThread);
   const rangeSelectTo = useThreadSelectionStore((s) => s.rangeSelectTo);
@@ -3255,6 +3258,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             canOperate &&
             thread.lineage.relationshipToParent !== "subagent" &&
             thread.lineage.sideChat !== true &&
+            thread.lineage.botId === undefined &&
             thread.delegatedFrom == null &&
             serverConfigs.get(thread.environmentId)?.environment.capabilities.sideChats === true,
           ...(threadKey === routeThreadKey
@@ -3598,7 +3602,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         className="min-h-full"
         fixedHeader={
           <SidebarGroup className="z-[1]">
+            <SidebarViewSwitch view={sidebarView} onViewChange={setSidebarView} />
             <SidebarThreadHeader
+              hidden={sidebarView === "bots"}
               hasProjects={projectGroups.length > 0}
               projectScope={
                 <SidebarProjectScopeMenu
@@ -3642,7 +3648,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
-        <SidebarGroup className="flex-1" role="presentation">
+        {sidebarView === "bots" && primaryEnvironmentId !== null ? (
+          <SidebarGroup className="flex-1">
+            <SidebarBots environmentId={primaryEnvironmentId} />
+          </SidebarGroup>
+        ) : null}
+        <SidebarGroup className="flex-1" role="presentation" hidden={sidebarView === "bots"}>
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <DndContext
