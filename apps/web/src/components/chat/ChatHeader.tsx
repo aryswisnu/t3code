@@ -33,7 +33,9 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
-import { useProjects, useThreadAncestry } from "../../state/entities";
+import { useProjects, useQuietThreadShell, useThreadAncestry } from "../../state/entities";
+import { useBots } from "../../state/bots";
+import { BotAvatar } from "../bots/BotAvatar";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { shortcutLabelForCommand } from "../../keybindings";
@@ -108,6 +110,9 @@ export const ChatHeader = memo(function ChatHeader({
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
   const ancestors = useThreadAncestry(activeThreadRef);
+  const botId = useQuietThreadShell(activeThreadRef)?.lineage.botId;
+  const bots = useBots(botId === undefined ? null : activeThreadEnvironmentId);
+  const bot = bots.find((candidate) => candidate.id === botId);
   const ancestry = collapseThreadAncestry(ancestors);
   const parentThreadPlaceholder = gt`Parent thread`;
   const ancestorTitles = ancestors
@@ -464,6 +469,17 @@ export const ChatHeader = memo(function ChatHeader({
               <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
             </SharedTooltipTrigger>
           )}
+          {renamingTitle === null && bot ? (
+            <SharedTooltipTrigger
+              render={<Badge variant="outline" size="sm" />}
+              label={gt`A chat with the bot ${{ name: bot.name }}, which has its own role and memory.`}
+            >
+              <BotAvatar avatar={bot.avatar} color={bot.color} className="size-3.5 text-4xs" />
+              <T>
+                Bot <Var>@{bot.slug}</Var>
+              </T>
+            </SharedTooltipTrigger>
+          ) : null}
           {renamingTitle === null && activeThreadLinkOrigin ? (
             <SharedTooltipTrigger
               render={<Badge variant="info" size="sm" />}

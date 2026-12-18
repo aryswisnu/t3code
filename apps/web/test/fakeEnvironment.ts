@@ -3,6 +3,7 @@
 // stay pending so nothing retries on timers. Everything above the wire is the app's own.
 import {
   AuthStandardClientScopes,
+  type BotId,
   EnvironmentId,
   ExecutionEnvironmentDescriptor,
   MessageId,
@@ -241,6 +242,8 @@ export interface FakeThread {
   readonly woke?: true;
   /** Makes this a thread deleted on the server: the shell leaves it out and its detail says so. */
   readonly deleted?: true;
+  /** Makes this a thread that runs as that bot. */
+  readonly bot?: BotId;
   readonly id: ThreadId;
   readonly title: string;
   /** Defaults to GPT-5.4 on Codex. */
@@ -309,6 +312,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
       parentThreadId: parentOf(thread) ?? null,
       relationshipToParent: thread.providerSubagentOf ? "subagent" : null,
       ...(thread.sideChatOf ? { sideChat: true } : {}),
+      ...(thread.bot ? { botId: thread.bot } : {}),
     },
     forkedFrom: null,
     createdBy: thread.providerSubagentOf ? "agent" : "user",

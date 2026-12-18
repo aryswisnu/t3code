@@ -1104,3 +1104,53 @@ it("@ offers bots, and a message that starts with a bot's mention runs that bot,
   expect(JSON.stringify(dispatchedCommands())).not.toContain("check the diff");
   await expect.element(editor).toHaveTextContent("");
 });
+
+it("bot threads stay out of the thread list, and the Bots view opens a bot's home chat", async () => {
+  const thread = threadWithHistory("thread-plain", 1);
+  const home = {
+    ...threadWithHistory("thread-bot-home", 1),
+    title: "Reviewer home",
+    bot: REVIEWER.id,
+  };
+  using _environment = installFakeEnvironment([thread, home]);
+  await page.viewport(1400, 900);
+  using _bots = answerBots([REVIEWER]);
+  const opened: unknown[] = [];
+  using _home = answerRpc(WS_METHODS.botsEnsureHomeThread, (input: unknown) => {
+    opened.push(input);
+    return Effect.succeed({ bot: REVIEWER, threadId: home.id, created: false });
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText("Answer 0 for thread-plain.")).toBeVisible();
+  await expect.element(page.getByText("Thread thread-plain").first()).toBeVisible();
+  expect(page.getByText("Reviewer home").query()).toBeNull();
+
+  await page.getByRole("button", { name: "Bots", exact: true }).click();
+  const bot = page.getByRole("button", { name: /Code Reviewer/ });
+  await expect.element(bot).toBeVisible();
+  await expect.element(page.getByRole("link", { name: "Manage bots" })).toBeVisible();
+  await bot.click();
+  await vi.waitFor(() =>
+    expect(router.history.location.pathname).toBe(`/${ENVIRONMENT_ID}/${home.id}`),
+  );
+  expect(opened).toEqual([
+    {
+      id: REVIEWER.id,
+      commandId: expect.any(String),
+      modelSelection: expect.objectContaining({ instanceId: "codex" }),
+    },
+  ]);
+  await expect.element(page.getByText("Answer 0 for thread-bot-home.")).toBeVisible();
+  await expect.element(page.getByText(/Bot @reviewer/)).toBeVisible();
+});
