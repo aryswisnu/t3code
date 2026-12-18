@@ -1,4 +1,5 @@
 import {
+  type BotId,
   type ChatAttachment,
   type CommandId,
   type MessageId,
@@ -450,6 +451,7 @@ export const Thread = {
     options: {
       readonly as?: ThreadId;
       readonly completionWake?: "always" | "settled_only";
+      readonly botId?: BotId;
     } = {},
   ): CommandBuilder => {
     const alias = options.as;
@@ -477,6 +479,7 @@ export const Thread = {
           completionWake: options.completionWake ?? "always",
           createdBy: "agent" as const,
           creationSource: "mcp" as const,
+          ...(options.botId === undefined ? {} : { botId: options.botId }),
         };
       }),
       ...(alias === undefined

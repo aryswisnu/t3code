@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import { BotId } from "@t3tools/contracts";
 
 import { Provider, Story, Thread } from "../Story.ts";
 
@@ -35,6 +36,26 @@ describe("Spec: Delegated Completion Delivery", () => {
       );
     },
   );
+
+  it.effect("runs an @bot task as a hidden bot child that reports back to its caller", () => {
+    const parent = Thread.ref("bot-caller");
+    const child = Thread.ref("bot-child");
+    const botId = BotId.make("bot-reviewer");
+    return story(
+      Story.runningTurn(parent, "ask the reviewer bot"),
+      Story.when(Thread.delegate(parent, "review diff", { as: child, botId })),
+      Story.turnStarts(child, /review diff/),
+      Story.shell(child, (shell) => {
+        assert.equal(shell.lineage.botId, botId);
+        assert.equal(shell.lineage.relationshipToParent, "subagent");
+      }),
+      Story.shell(parent, (shell) => assert.isUndefined(shell.lineage.botId)),
+      Story.emit(Provider.turnCompleted(parent)),
+      Story.emit(Provider.assistantMessage(child, "BOT_REVIEW_OK")),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.turnStarts(parent, /BOT_REVIEW_OK/),
+    );
+  });
 
   it.effect(
     "batches sibling completions into one queued wake, rewrites on partial ack, and cancels once all are acked",

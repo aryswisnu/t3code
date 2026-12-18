@@ -4,13 +4,17 @@ import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
   MessageId,
+  type Bot,
   type BotEnsureHomeThreadInput,
   type BotEnsureHomeThreadResult,
   type BotMentionInput,
   type BotMentionResult,
   type OrchestrationV2Actor,
+  type NodeId,
   type OrchestrationV2CreationSource,
+  type OrchestrationV2ThreadShell,
   type ProjectId,
+  type RunId,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
@@ -38,6 +42,32 @@ export interface BotProvenance {
 }
 
 const USER_FROM_WEB: BotProvenance = { createdBy: "user", creationSource: "web" };
+
+/** The task an `@bot` mention starts: a child of the caller's run, with the caller's model and modes. */
+export const mentionTask = (input: {
+  readonly mention: BotMentionInput;
+  readonly bot: Pick<Bot, "id" | "name" | "avatar">;
+  readonly caller: Pick<
+    OrchestrationV2ThreadShell,
+    "modelSelection" | "runtimeMode" | "interactionMode"
+  >;
+  readonly run: { readonly id: RunId; readonly rootNodeId: NodeId };
+}) =>
+  ({
+    type: "delegated_task.request",
+    ...USER_FROM_WEB,
+    commandId: input.mention.commandId,
+    parentThreadId: input.mention.threadId,
+    parentRunId: input.run.id,
+    parentNodeId: input.run.rootNodeId,
+    task: input.mention.text,
+    title: `${input.bot.avatar} ${input.bot.name}`,
+    modelSelection: input.caller.modelSelection,
+    runtimeMode: input.caller.runtimeMode,
+    interactionMode: input.caller.interactionMode,
+    completionWake: "always",
+    botId: input.bot.id,
+  }) as const;
 
 export class BotThreads extends Context.Service<
   BotThreads,
@@ -130,21 +160,14 @@ export const make = Effect.gen(function* () {
           botId: bot.id,
         });
       }
-      yield* threads.dispatch({
-        type: "delegated_task.request",
-        ...USER_FROM_WEB,
-        commandId: input.commandId,
-        parentThreadId: input.threadId,
-        parentRunId: run.id,
-        parentNodeId: run.rootNodeId,
-        task: input.text,
-        title: `${bot.avatar} ${bot.name}`,
-        modelSelection: caller.modelSelection,
-        runtimeMode: caller.runtimeMode,
-        interactionMode: caller.interactionMode,
-        completionWake: "always",
-        botId: bot.id,
-      });
+      yield* threads.dispatch(
+        mentionTask({
+          mention: input,
+          bot,
+          caller,
+          run: { id: run.id, rootNodeId: run.rootNodeId },
+        }),
+      );
       return {
         botId: bot.id,
         childThreadId: IdAllocator.derive.delegatedTaskThread({ commandId: input.commandId }),
