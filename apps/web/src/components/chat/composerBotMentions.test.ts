@@ -1,7 +1,7 @@
 import { BotId, BotSlug } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { matchComposerBotItems, parseLeadingBotMention } from "./composerBotMentions";
+import { matchComposerBotItems } from "./composerBotMentions";
 
 const bot = (slug: string, name: string) => ({
   id: BotId.make(`bot-${slug}`),
@@ -28,27 +28,5 @@ describe("matchComposerBotItems", () => {
     expect(matchComposerBotItems(bots, "help").map((item) => item.slug)).toEqual(["release-bot"]);
     expect(matchComposerBotItems(bots, "code").map((item) => item.slug)).toEqual(["reviewer"]);
     expect(matchComposerBotItems(bots, "zzz")).toEqual([]);
-  });
-});
-
-describe("parseLeadingBotMention", () => {
-  it("routes a leading mention of a known bot with the rest as the task", () => {
-    expect(parseLeadingBotMention("@reviewer check the diff\nthen report", bots)).toEqual({
-      slug: "reviewer",
-      text: "check the diff\nthen report",
-    });
-    expect(parseLeadingBotMention("  @release-bot   cut 1.2  ", bots)).toEqual({
-      slug: "release-bot",
-      text: "cut 1.2",
-    });
-  });
-
-  it("sends normally when the mention is unknown, not leading, or has no task", () => {
-    expect(parseLeadingBotMention("@nobody do it", bots)).toBeNull();
-    expect(parseLeadingBotMention("ask @reviewer to check", bots)).toBeNull();
-    expect(parseLeadingBotMention("@reviewer", bots)).toBeNull();
-    expect(parseLeadingBotMention("@reviewer   ", bots)).toBeNull();
-    expect(parseLeadingBotMention("@reviewer's notes", bots)).toBeNull();
-    expect(parseLeadingBotMention("@reviewers check", bots)).toBeNull();
   });
 });

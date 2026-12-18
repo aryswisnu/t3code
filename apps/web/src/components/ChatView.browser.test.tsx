@@ -1060,7 +1060,7 @@ function answerBots(bots: ReadonlyArray<Bot>): Disposable {
   return answer;
 }
 
-it("@ offers bots, and a message that starts with a bot's mention runs that bot, not a turn", async () => {
+it("@ offers bots, and a message that starts with a bot's mention goes to the server as sent, which runs the bot", async () => {
   const thread = threadWithHistory("thread-bot-mention", 1);
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   using _bots = answerBots([REVIEWER]);
@@ -1091,21 +1091,21 @@ it("@ offers bots, and a message that starts with a bot's mention runs that bot,
   await option.click();
   await insertText("check the diff");
   await userEvent.keyboard("{Enter}");
+  // The server routes a leading @bot from any client, so the composer must not start it too.
   await vi.waitFor(() =>
-    expect(mentions).toEqual([
-      {
-        commandId: expect.any(String),
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "message.dispatch",
         threadId: thread.id,
-        slug: "reviewer",
-        text: "check the diff",
-      },
-    ]),
+        text: "@reviewer check the diff",
+      }),
+    ),
   );
-  expect(JSON.stringify(dispatchedCommands())).not.toContain("check the diff");
+  expect(mentions).toEqual([]);
   await expect.element(editor).toHaveTextContent("");
 });
 
-it("bot threads stay out of the thread list, and the Bots view opens a bot's home chat", async () => {
+it("a bot's home chat is in the thread list, and the Bots view opens it", async () => {
   const thread = threadWithHistory("thread-plain", 1);
   const home = {
     ...threadWithHistory("thread-bot-home", 1),
@@ -1134,7 +1134,8 @@ it("bot threads stay out of the thread list, and the Bots view opens a bot's hom
   });
   await expect.element(page.getByText("Answer 0 for thread-plain.")).toBeVisible();
   await expect.element(page.getByText("Thread thread-plain").first()).toBeVisible();
-  expect(page.getByText("Reviewer home").query()).toBeNull();
+  // Clients without a Bots view reach a bot through this row.
+  await expect.element(page.getByText("Reviewer home").first()).toBeVisible();
 
   await page.getByRole("button", { name: "Bots", exact: true }).click();
   const bot = page.getByRole("button", { name: /Code Reviewer/ });

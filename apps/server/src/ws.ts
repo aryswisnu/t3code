@@ -2721,18 +2721,29 @@ export const layerWsRpc = (
                 .enqueueCommand(
                   (command.type === "prepared-run.retry"
                     ? threadLaunch.retryPreparation(command)
-                    : ThreadMessageIntake.dispatchCommand(
-                        ThreadManagementService.withCreationProvenance(command, {
-                          createdBy: "user",
-                          creationSource:
-                            ("creationSource" in command ? command.creationSource : undefined) ??
-                            "web",
-                        }),
-                        {
-                          managesProviders:
-                            currentSession.scopes.includes(AuthProvidersManageScope),
-                        },
-                      )
+                    : Effect.gen(function* () {
+                        const provenanced = ThreadManagementService.withCreationProvenance(
+                          command,
+                          {
+                            createdBy: "user",
+                            creationSource:
+                              ("creationSource" in command ? command.creationSource : undefined) ??
+                              "web",
+                          },
+                        );
+                        // Any client's `@bot task` message runs the bot, so old apps get bots too.
+                        const routed =
+                          provenanced.type === "message.dispatch"
+                            ? yield* botThreads.routeMessage(provenanced)
+                            : null;
+                        return (
+                          routed ??
+                          (yield* ThreadMessageIntake.dispatchCommand(provenanced, {
+                            managesProviders:
+                              currentSession.scopes.includes(AuthProvidersManageScope),
+                          }))
+                        );
+                      })
                   ).pipe(Effect.provide(intakeContext)),
                 )
                 .pipe(
@@ -3208,8 +3219,8 @@ export const layerWsRpc = (
           workflowDefinitions.save(input.name, input.source),
         [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
         [WS_METHODS.botsList]: (_input) => bots.list(),
-        [WS_METHODS.botsCreate]: (input) => bots.create(input),
-        [WS_METHODS.botsUpdate]: (input) => bots.update(input),
+        [WS_METHODS.botsCreate]: (input) => botThreads.create(input),
+        [WS_METHODS.botsUpdate]: (input) => botThreads.update(input),
         [WS_METHODS.botsDelete]: (input) => bots.delete(input.id),
         [WS_METHODS.botsReadMemory]: (input) => bots.readMemory(input.id),
         [WS_METHODS.botsWriteMemory]: (input) => bots.writeMemory(input.id, input.text),

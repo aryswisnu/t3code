@@ -11876,10 +11876,6 @@
   "5646c41fc4410bc4": "Non connecté : message non envoyé",
   "9bdfe3b2dfeb36f3": "Reconnexion à l’environnement. Réessayez une fois la connexion établie.",
   "13e193600720c760": "Discussion annexe non démarrée",
-  "2671bf17c74ad0de": ["@", ["slug"], " non démarré"],
-  "d146f240af882430": "Un bot n'accepte qu'une tâche texte. Retirez les pièces jointes et le contexte.",
-  "7f21562f840ad271": "Envoyez un premier message, puis interrogez un bot dans ce fil.",
-  "4cf1093d58d29c0f": "Impossible de démarrer le bot.",
   "730c223883093527": "Le fil joint se trouve sur une autre machine",
   "062584d739230c90": [
     "L’agent de cette machine ne peut pas lire « ",

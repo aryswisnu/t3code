@@ -11832,10 +11832,6 @@
   "5646c41fc4410bc4": "Não conectado: mensagem não enviada",
   "9bdfe3b2dfeb36f3": "Reconectando ao ambiente. Tente novamente quando estiver conectado.",
   "13e193600720c760": "Chat paralelo não iniciado",
-  "2671bf17c74ad0de": ["@", ["slug"], " não iniciado"],
-  "d146f240af882430": "Um bot aceita apenas uma tarefa de texto. Remova os anexos e o contexto.",
-  "7f21562f840ad271": "Envie uma primeira mensagem e depois peça a um bot nesta conversa.",
-  "4cf1093d58d29c0f": "Não foi possível iniciar o bot.",
   "730c223883093527": "A thread anexada está em outra máquina",
   "062584d739230c90": [
     "O agente desta máquina não consegue ler \"",

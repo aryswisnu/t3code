@@ -47,11 +47,20 @@ const decodeOrchestrationV2ProviderCapabilities = Schema.decodeUnknownSync(
 );
 
 describe("orchestration V2 contracts", () => {
-  it("keeps bot threads out of the thread list", () => {
+  it("lists a bot's home chat, while a bot task stays inside its caller like any subagent", () => {
     const threadId = ThreadId.make("thread-root");
     const root = { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId };
+    const botId = BotId.make("bot-a");
     expect(isListedThreadLineage(root)).toBe(true);
-    expect(isListedThreadLineage({ ...root, botId: BotId.make("bot-a") })).toBe(false);
+    expect(isListedThreadLineage({ ...root, botId })).toBe(true);
+    expect(
+      isListedThreadLineage({
+        parentThreadId: threadId,
+        relationshipToParent: "subagent",
+        rootThreadId: threadId,
+        botId,
+      }),
+    ).toBe(false);
   });
 
   it("decodes thread event types from a newer server as skippable items", () => {

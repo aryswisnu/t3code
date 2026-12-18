@@ -12820,10 +12820,6 @@
   "5646c41fc4410bc4": "Brak połączenia: wiadomość nie została wysłana",
   "9bdfe3b2dfeb36f3": "Ponowne łączenie ze środowiskiem. Spróbuj ponownie po połączeniu.",
   "13e193600720c760": "Czat boczny nie został uruchomiony",
-  "2671bf17c74ad0de": ["@", ["slug"], " nie uruchomiono"],
-  "d146f240af882430": "Bot przyjmuje tylko zadanie tekstowe. Usuń załączniki i kontekst.",
-  "7f21562f840ad271": "Najpierw wyślij pierwszą wiadomość, potem zapytaj bota w tym wątku.",
-  "4cf1093d58d29c0f": "Nie można uruchomić bota.",
   "730c223883093527": "Załączony wątek jest na innym komputerze",
   "062584d739230c90": [
     "Agent tego komputera nie może odczytać \\\"",

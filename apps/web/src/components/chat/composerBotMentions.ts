@@ -1,4 +1,4 @@
-import type { Bot, BotSlug } from "@t3tools/contracts";
+import type { Bot } from "@t3tools/contracts";
 
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
 
@@ -27,19 +27,4 @@ export function matchComposerBotItems(
     label: `@${bot.slug}`,
     description: bot.name,
   }));
-}
-
-/**
- * A prompt that starts with `@slug` of a known bot, then the task: the bot runs the task. Only a
- * leading mention counts, so `@slug` later in a message is plain text.
- */
-export function parseLeadingBotMention(
-  prompt: string,
-  bots: ReadonlyArray<Pick<Bot, "slug">>,
-): { readonly slug: BotSlug; readonly text: string } | null {
-  const match = /^\s*@([a-z0-9-]+)(?:\s+([\s\S]*))?$/u.exec(prompt);
-  if (match === null) return null;
-  const bot = bots.find((candidate) => candidate.slug === match[1]);
-  const text = match[2]?.trim() ?? "";
-  return bot === undefined || text === "" ? null : { slug: bot.slug, text };
 }

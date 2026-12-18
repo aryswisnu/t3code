@@ -11760,10 +11760,6 @@
   "5646c41fc4410bc4": "Inte ansluten: meddelandet skickades inte",
   "9bdfe3b2dfeb36f3": "Återansluter till miljön. Försök igen när den är ansluten.",
   "13e193600720c760": "Sidochatten startades inte",
-  "2671bf17c74ad0de": ["@", ["slug"], " startades inte"],
-  "d146f240af882430": "En bot tar bara emot en textuppgift. Ta bort bilagorna och kontexten.",
-  "7f21562f840ad271": "Skicka ett första meddelande och fråga sedan en bot i den här tråden.",
-  "4cf1093d58d29c0f": "Det gick inte att starta boten.",
   "730c223883093527": "Den bifogade tråden finns på en annan dator",
   "062584d739230c90": [
     "Agenten på den här datorn kan inte läsa ”",

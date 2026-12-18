@@ -11630,10 +11630,6 @@
   "5646c41fc4410bc4": "Not connected: message not sent",
   "9bdfe3b2dfeb36f3": "Reconnecting to the environment. Try again once it is connected.",
   "13e193600720c760": "Side chat not started",
-  "2671bf17c74ad0de": ["@", ["slug"], " not started"],
-  "d146f240af882430": "A bot takes a text task only. Remove the attachments and context.",
-  "7f21562f840ad271": "Send a first message, then ask a bot in this thread.",
-  "4cf1093d58d29c0f": "Could not start the bot.",
   "730c223883093527": "Attached thread is on another machine",
   "062584d739230c90": [
     "This machine's agent can't read \"",

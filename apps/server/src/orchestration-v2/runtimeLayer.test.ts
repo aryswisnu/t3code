@@ -1,6 +1,8 @@
 import { FetchHttpClient } from "effect/http";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as BotService from "../bots/BotService.ts";
+import * as BotThreads from "../bots/BotThreads.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -51,6 +53,7 @@ import {
   RunId,
   ScheduledTaskId,
   ThreadId,
+  isListedThreadLineage,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
@@ -5544,3 +5547,138 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
     );
   },
 );
+
+const layerBotThreadsTest = BotThreads.layer.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(layerThreadLaunchBase, BotService.layer).pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          ProviderRegistry.layerEmpty,
+          layerTerminalManagerTest,
+          ServerSecretStore.layer,
+          layerServerEnvironmentTest,
+          layerCheckpointStoreTest,
+          layerGitWorkflowTest,
+        ),
+      ),
+      Layer.provideMerge(
+        Layer.mergeAll(
+          ServerSettings.layerTest({ defaultModelSelection: modelSelection }),
+          layerTestProviderInstanceRegistry,
+          layerPlatformTest,
+        ),
+      ),
+      Layer.provide(Layer.mergeAll(NodeCrypto.layer, NodeServices.layer, layerServerConfig)),
+    ),
+  ),
+);
+
+it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("bots without the desktop", (it) => {
+  const botInput = {
+    slug: "release-bot",
+    name: "Release Bot",
+    avatar: "🚀",
+    color: "#7c3aed",
+    role: "You cut releases.",
+  };
+  const createProject = (name: string) =>
+    Effect.gen(function* () {
+      const projects = yield* ProjectService.ProjectService;
+      const projectId = ProjectId.make(name);
+      yield* projects.create({
+        commandId: CommandId.make(`${name}:project`),
+        projectId,
+        title: name,
+        workspaceRoot: `/tmp/${name}`,
+      });
+      return projectId;
+    });
+
+  it.effect("a new bot's home chat is a listed thread named after it, renamed with it", () =>
+    Effect.gen(function* () {
+      const botThreads = yield* BotThreads.BotThreads;
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const projectId = yield* createProject("bot-home-project");
+      const { bot } = yield* botThreads.create(botInput);
+      assert.isNotNull(bot.homeThreadId);
+      const home = yield* threads.getThreadShell(bot.homeThreadId!);
+      assert.equal(home?.projectId, projectId);
+      assert.equal(home?.title, "🚀 Release Bot");
+      assert.equal(home?.lineage.botId, bot.id);
+      assert.isTrue(isListedThreadLineage(home!.lineage));
+      assert.deepStrictEqual(home?.modelSelection, modelSelection);
+
+      yield* botThreads.update({ id: bot.id, role: "You ship." });
+      assert.equal((yield* threads.getThreadShell(bot.homeThreadId!))?.title, "🚀 Release Bot");
+      yield* botThreads.update({ id: bot.id, name: "Shipper", avatar: "🛳" });
+      assert.equal((yield* threads.getThreadShell(bot.homeThreadId!))?.title, "🛳 Shipper");
+    }).pipe(Effect.provide(layerBotThreadsTest)),
+  );
+
+  it.effect("startup opens one home chat for each bot that has none", () =>
+    Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const botThreads = yield* BotThreads.BotThreads;
+      yield* createProject("bot-startup-project");
+      const { bot } = yield* bots.create({ ...botInput, slug: "startup-bot" });
+      assert.isNull(bot.homeThreadId);
+      yield* botThreads.ensureAllHomeThreads;
+      const homeThreadId = (yield* bots.find(bot.id))?.homeThreadId ?? null;
+      assert.isNotNull(homeThreadId);
+      yield* botThreads.ensureAllHomeThreads;
+      assert.equal((yield* bots.find(bot.id))?.homeThreadId, homeThreadId);
+    }).pipe(Effect.provide(layerBotThreadsTest)),
+  );
+
+  it.effect("a client's plain @slug message runs the bot as a task of the caller's run", () =>
+    Effect.gen(function* () {
+      const botThreads = yield* BotThreads.BotThreads;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projectId = yield* createProject("bot-mention-project");
+      const { bot } = yield* botThreads.create({ ...botInput, slug: "mention-bot" });
+      const callerId = ThreadId.make("bot-mention-caller");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "mobile",
+        commandId: CommandId.make(`${callerId}:create`),
+        threadId: callerId,
+        projectId,
+        title: "Caller",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      const send = (text: string, threadId: ThreadId, suffix: string) =>
+        botThreads.routeMessage({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "mobile",
+          commandId: CommandId.make(`${threadId}:send:${suffix}`),
+          threadId,
+          messageId: MessageId.make(`${threadId}:message:${suffix}`),
+          text,
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        });
+
+      assert.isNull(yield* send("@nobody ship it", callerId, "unknown"));
+      assert.isNull(yield* send("@mention-bot ship it", bot.homeThreadId!, "home"));
+      assert.isNotNull(yield* send("@mention-bot ship it", callerId, "mention"));
+
+      const caller = yield* orchestrator.getThreadProjection(callerId);
+      const message = caller.messages.find(
+        (candidate) => candidate.id === MessageId.make(`${callerId}:message:mention`),
+      );
+      assert.match(message?.text ?? "", /^@mention-bot ship it\n\n/);
+      const task = caller.subagents.find((candidate) => candidate.prompt === "ship it");
+      assert.isDefined(task?.childThreadId);
+      const child = yield* orchestrator.getThreadShell(task!.childThreadId!);
+      assert.equal(child?.lineage.botId, bot.id);
+      assert.equal(child?.lineage.relationshipToParent, "subagent");
+      assert.isFalse(isListedThreadLineage(child!.lineage));
+    }).pipe(Effect.provide(layerBotThreadsTest)),
+  );
+});
