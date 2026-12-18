@@ -24,6 +24,7 @@ import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import {
   AuthOrchestrationOperateScope,
+  CommandId,
   type ComposerContextRecord,
   DEFAULT_MODEL,
   type EnvironmentId,
@@ -73,7 +74,7 @@ import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
-import { newMessageId, newThreadId } from "~/lib/utils";
+import { newMessageId, newThreadId, randomUUID } from "~/lib/utils";
 import { planAdvanceToNextThread } from "../../advanceToNextThread";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { readPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
@@ -122,6 +123,8 @@ import {
   referencedThreadContexts,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
+import { parseLeadingBotMention } from "./composerBotMentions";
+import { useBots } from "../../state/bots";
 import type { SideChatMessage } from "./useSideChat";
 import { type ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
 import {
@@ -422,6 +425,8 @@ export function useComposerSend(input: ComposerSendInput) {
   const refreshLocalStatus = useAtomCommand(vcsEnvironment.refreshLocalStatusForPicker, {
     reportFailure: false,
   });
+  const mentionBot = useAtomCommand(serverEnvironment.mentionBot, { reportFailure: false });
+  const bots = useBots(environmentId);
   const setComposerDraftPrompt = useComposerDraftStore((store) => store.setPrompt);
   const clearComposerDraftContent = useComposerDraftStore((store) => store.clearComposerContent);
   const sendToMultipleModels = useMultipleModelSend({
@@ -586,6 +591,55 @@ export function useComposerSend(input: ComposerSendInput) {
           description: sideChatDisabledReason,
         }),
       );
+      return;
+    }
+    const botMention =
+      sendCtx && !directAnnotation && !queuedRunEdit.isEditing && !startsSideChat
+        ? parseLeadingBotMention(promptAtSend, bots)
+        : null;
+    if (botMention) {
+      if (!isServerThread || draftHasNonPromptContent(composerDraftTarget)) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: m(msg`@${{ slug: botMention.slug }} not started`),
+            description: isServerThread
+              ? m(msg("A bot takes a text task only. Remove the attachments and context."))
+              : m(msg("Send a first message, then ask a bot in this thread.")),
+          }),
+        );
+        return;
+      }
+      sendInFlightRef.current = true;
+      setComposerDraftPrompt(composerDraftTarget, "");
+      if (isCurrentRouteThread()) {
+        promptRef.current = "";
+        composerRef.current?.resetCursorState();
+      }
+      const mentioned = await mentionBot({
+        environmentId,
+        input: {
+          commandId: CommandId.make(randomUUID()),
+          threadId: activeThread.id,
+          slug: botMention.slug,
+          text: botMention.text,
+        },
+      });
+      sendInFlightRef.current = false;
+      if (mentioned._tag === "Failure") {
+        setComposerDraftPrompt(composerDraftTarget, promptAtSend);
+        if (isCurrentRouteThread()) {
+          promptRef.current = promptAtSend;
+          composerRef.current?.resetCursorState({ prompt: promptAtSend });
+        }
+        if (!isAtomCommandInterrupted(mentioned)) {
+          const error = squashAtomCommandFailure(mentioned);
+          setThreadError(
+            activeThread.id,
+            error instanceof Error ? error.message : m(msg("Could not start the bot.")),
+          );
+        }
+      }
       return;
     }
     const heldForImages = directAnnotation ? null : holdComposerSend(composerDraftTarget);

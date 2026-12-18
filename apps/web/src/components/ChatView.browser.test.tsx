@@ -1,6 +1,13 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { ORCHESTRATION_V2_WS_METHODS, ThreadId, WS_METHODS } from "@t3tools/contracts";
+import {
+  BotId,
+  BotSlug,
+  ORCHESTRATION_V2_WS_METHODS,
+  ThreadId,
+  WS_METHODS,
+  type Bot,
+} from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
@@ -17,6 +24,8 @@ import { DraftId, readComposerDraftPrompt, useComposerDraftStore } from "~/compo
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { serverEnvironment } from "~/state/server";
 import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
 import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
 import { openThreadPopout, threadPopoutWindow } from "~/threadPopoutStore";
@@ -1029,4 +1038,69 @@ it("nothing in the timeline reads through the context row and the strip below th
     expect(alphaOf(background)).toBe(255);
     expect(background).toBe(timelineBackground);
   }
+});
+
+const REVIEWER: Bot = {
+  id: BotId.make("bot-reviewer"),
+  slug: BotSlug.make("reviewer"),
+  name: "Code Reviewer",
+  avatar: "🦉",
+  color: "#2563eb",
+  role: "You review pull requests.",
+  homeProjectId: null,
+  homeThreadId: ThreadId.make("thread-bot-home"),
+  createdAt: "2026-12-19T00:00:00.000Z",
+  updatedAt: "2026-12-19T00:00:00.000Z",
+};
+
+// Every composer reads the bot list, so an earlier test leaves it cached and unanswered.
+function answerBots(bots: ReadonlyArray<Bot>): Disposable {
+  const answer = answerRpc(WS_METHODS.botsList, () => Effect.succeed({ bots }));
+  appAtomRegistry.refresh(serverEnvironment.bots({ environmentId: ENVIRONMENT_ID, input: {} }));
+  return answer;
+}
+
+it("@ offers bots, and a message that starts with a bot's mention runs that bot, not a turn", async () => {
+  const thread = threadWithHistory("thread-bot-mention", 1);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  using _bots = answerBots([REVIEWER]);
+  const mentions: unknown[] = [];
+  using _mention = answerRpc(WS_METHODS.botsMention, (input: unknown) => {
+    mentions.push(input);
+    return Effect.succeed({ botId: REVIEWER.id, childThreadId: ThreadId.make("thread-bot-task") });
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText("Answer 0 for thread-bot-mention.")).toBeVisible();
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await insertText("@rev");
+  const option = page.getByRole("option", { name: /@reviewer/ });
+  await expect.element(option).toBeVisible();
+  await expect.element(option.getByText("Code Reviewer")).toBeVisible();
+  await option.click();
+  await insertText("check the diff");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(mentions).toEqual([
+      {
+        commandId: expect.any(String),
+        threadId: thread.id,
+        slug: "reviewer",
+        text: "check the diff",
+      },
+    ]),
+  );
+  expect(JSON.stringify(dispatchedCommands())).not.toContain("check the diff");
+  await expect.element(editor).toHaveTextContent("");
 });
