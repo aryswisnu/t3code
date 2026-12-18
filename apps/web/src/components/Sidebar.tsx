@@ -3255,6 +3255,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             canOperate &&
             thread.lineage.relationshipToParent !== "subagent" &&
             thread.lineage.sideChat !== true &&
+            thread.lineage.botId === undefined &&
             thread.delegatedFrom == null &&
             serverConfigs.get(thread.environmentId)?.environment.capabilities.sideChats === true,
           ...(threadKey === routeThreadKey
