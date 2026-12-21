@@ -1383,7 +1383,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         }),
         Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
         Layer.mock(BotService.BotService)({}),
-        Layer.mock(BotThreads.BotThreads)({}),
+        Layer.mock(BotThreads.BotThreads)({ routeMessage: () => Effect.succeed(null) }),
         Layer.mock(BotSessionSync.BotSessionSync)({ watch: () => Effect.void }),
         Workflows.layerDisabled,
         Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
