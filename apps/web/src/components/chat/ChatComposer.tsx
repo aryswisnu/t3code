@@ -1180,6 +1180,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     lockedProvider,
     lockedInstanceId:
       activeThread?.runtime?.providerInstanceId ?? activeThreadModelSelection?.instanceId,
+    botThread: activeThread?.lineage.botId !== undefined,
   });
   const noProviderAvailable =
     selectedProviderEntry === undefined && multipleModelSelections === null;

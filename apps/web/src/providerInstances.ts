@@ -2,6 +2,7 @@ import { pipe } from "effect/Function";
 import {
   DEFAULT_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
+  isProviderOfferedInModelPickers,
   resolveProjectProviderInstanceEnabled,
   type ModelSelection,
   type ProjectId,
@@ -66,8 +67,14 @@ function isProviderInstanceHealthy(entry: ProviderInstanceEntry): boolean {
   );
 }
 
+/** False for providers such as Hermes, whose models only bot chats choose. */
+export function isProviderInstanceOfferedInModelPickers(entry: ProviderInstanceEntry): boolean {
+  return isProviderOfferedInModelPickers(entry.snapshot);
+}
+
 /** Also true after a check that only failed or ran late: an earlier check's models stay offered. */
 export function isProviderInstancePickerReady(entry: ProviderInstanceEntry): boolean {
+  if (!isProviderInstanceOfferedInModelPickers(entry)) return false;
   if (isProviderInstanceHealthy(entry)) return true;
   const { subProviders, auth, modelsRetained } = entry.snapshot;
   if (!entry.enabled || !entry.isAvailable || subProviders !== undefined) return false;
@@ -82,7 +89,7 @@ export function isProviderInstancePickerReady(entry: ProviderInstanceEntry): boo
 }
 
 export function isProviderInstancePickerVisible(entry: ProviderInstanceEntry): boolean {
-  return entry.enabled;
+  return entry.enabled && isProviderInstanceOfferedInModelPickers(entry);
 }
 
 export function deriveProviderInstanceEntries(
@@ -244,6 +251,7 @@ export function getDefaultProviderInstanceModel(
 const isSelectableProviderInstanceEntry = (entry: ProviderInstanceEntry): boolean =>
   entry.enabled && entry.isAvailable;
 
+/** A requested instance is kept as is; a fallback is never one hidden from model pickers. */
 export function resolveSelectableProviderInstanceEntry(
   entries: ReadonlyArray<ProviderInstanceEntry>,
   instanceId: ProviderInstanceId | undefined,
@@ -254,9 +262,10 @@ export function resolveSelectableProviderInstanceEntry(
       return requested;
     }
   }
+  const offered = entries.filter(isProviderInstanceOfferedInModelPickers);
   return (
-    entries.find(isProviderInstanceHealthy) ??
-    entries.find((entry) => isSelectableProviderInstanceEntry(entry) && entry.status !== "error")
+    offered.find(isProviderInstanceHealthy) ??
+    offered.find((entry) => isSelectableProviderInstanceEntry(entry) && entry.status !== "error")
   );
 }
 
@@ -284,7 +293,9 @@ export function resolveProjectDefaultProviderModelSelection(
   settings: ServerSettings,
   projectId: ProjectId | null,
 ): ModelSelection | null {
-  const entries = providerInstanceEntriesFor(providers, settings, projectId);
+  const entries = providerInstanceEntriesFor(providers, settings, projectId).filter(
+    isProviderInstanceOfferedInModelPickers,
+  );
   // Matches resolveComposerProviderSelection: the first driver group wins before any other.
   const entry =
     resolveSelectableProviderInstanceEntry(

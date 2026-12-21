@@ -9,6 +9,7 @@ import {
   type ProviderConsumeResetCreditInput,
   type ServerProviderSlashCommand,
   isProviderAvailable,
+  isProviderOfferedInModelPickers,
   PROVIDER_DISPLAY_NAMES,
   type ServerProvider,
   type ServerProviderUsageLimits,
@@ -88,13 +89,24 @@ export function resolveNewThreadModelSelection(input: {
   readonly settings?: ServerSettings;
   readonly projectId?: ProjectId | null;
 }) {
-  const selection = input.explicitSelection ?? input.defaultSelection;
+  const offered = (candidate: ModelSelection | null) => {
+    const owner = candidate
+      ? input.providers.find((entry) => entry.instanceId === candidate.instanceId)
+      : undefined;
+    return owner && !isProviderOfferedInModelPickers(owner) ? null : candidate;
+  };
+  const fallbackSelection = offered(input.fallbackSelection);
+  const selection =
+    input.explicitSelection ??
+    (input.defaultSelection === null
+      ? null
+      : (offered(input.defaultSelection) ?? fallbackSelection));
   const unchanged = { selection, fallback: null };
-  if (input.explicitSelection || !selection || !input.fallbackSelection) return unchanged;
+  if (input.explicitSelection || !selection || !fallbackSelection) return unchanged;
   const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);
   const window = exhaustedUsageWindow(provider, input.now, selection.model);
   const fallback = input.providers.find(
-    (entry) => entry.instanceId === input.fallbackSelection?.instanceId,
+    (entry) => entry.instanceId === fallbackSelection.instanceId,
   );
   if (
     !provider ||
@@ -103,7 +115,7 @@ export function resolveNewThreadModelSelection(input: {
     !fallback.installed ||
     fallback.auth.status === "unauthenticated" ||
     !isProviderAvailable(fallback) ||
-    exhaustedUsageWindow(fallback, input.now, input.fallbackSelection.model) ||
+    exhaustedUsageWindow(fallback, input.now, fallbackSelection.model) ||
     (input.settings &&
       !resolveProjectProviderInstanceEnabled(
         input.settings,
@@ -113,7 +125,7 @@ export function resolveNewThreadModelSelection(input: {
   )
     return unchanged;
   return {
-    selection: input.fallbackSelection,
+    selection: fallbackSelection,
     fallback: { provider, resetsAt: window.resetsAt ?? null },
   };
 }

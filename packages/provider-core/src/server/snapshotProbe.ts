@@ -113,6 +113,8 @@ export interface ServerProviderPresentation {
   readonly reportsContextWindow?: boolean;
   readonly supportedRuntimeModes?: ReadonlyArray<RuntimeMode>;
   readonly supportsConversationRollback?: boolean;
+  readonly supportsTextGeneration?: boolean;
+  readonly hiddenFromModelPickers?: boolean;
 }
 
 export type ServerProviderDraft = Omit<ServerProvider, "instanceId" | "driver">;
@@ -311,6 +313,10 @@ export function buildServerProvider(input: {
       ? { supportsConversationRollback: input.presentation.supportsConversationRollback }
       : {}),
     ...(input.presentation.badgeLabel ? { badgeLabel: input.presentation.badgeLabel } : {}),
+    ...(typeof input.presentation.supportsTextGeneration === "boolean"
+      ? { supportsTextGeneration: input.presentation.supportsTextGeneration }
+      : {}),
+    ...(input.presentation.hiddenFromModelPickers === true ? { hiddenFromModelPickers: true } : {}),
     ...(typeof input.presentation.showInteractionModeToggle === "boolean"
       ? { showInteractionModeToggle: input.presentation.showInteractionModeToggle }
       : {}),

@@ -50,6 +50,7 @@ export function useComposerProviderModel(
     candidateInstanceIds,
     lockedProvider,
     lockedInstanceId,
+    botThread,
     threadStarted,
   } = input;
   const draftModelState = useComposerDraftModelState(threadRef);
@@ -68,6 +69,7 @@ export function useComposerProviderModel(
     ],
     lockedProvider,
     lockedInstanceId,
+    ...(botThread === undefined ? {} : { botThread }),
   });
   const selectedInstanceId =
     selection.selectedProviderEntry?.instanceId ?? NO_PROVIDER_MODEL_SELECTION.instanceId;

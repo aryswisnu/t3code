@@ -34,6 +34,9 @@ const HERMES_DRIVER_KIND = ProviderDriverKind.make("hermes");
 const HERMES_PRESENTATION = {
   displayName: "Hermes",
   showInteractionModeToggle: false,
+  supportsTextGeneration: false,
+  // Hermes profiles are bots: a bot chat picks one, model pickers never offer them.
+  hiddenFromModelPickers: true,
 } as const;
 const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({ optionDescriptors: [] });
 // `hermes acp --version` starts Python and loads plugins first: about 2 s.

@@ -106,6 +106,33 @@ describe("new thread model fallback", () => {
       }).selection,
     ).toEqual(selection);
   });
+  it("never defaults to a provider hidden from model pickers", () => {
+    const bot = { instanceId: ProviderInstanceId.make("hermes"), model: "default" };
+    const hermes = provider({
+      instanceId: bot.instanceId,
+      driver: ProviderDriverKind.make("hermes"),
+      hiddenFromModelPickers: true,
+    });
+    const providers = [hermes, available];
+    expect(
+      resolveNewThreadModelSelection({ ...defaults, defaultSelection: bot, providers }).selection,
+    ).toEqual(fallback);
+    expect(
+      resolveNewThreadModelSelection({ ...defaults, fallbackSelection: bot, providers }).selection,
+    ).toEqual(selection);
+    expect(
+      resolveNewThreadModelSelection({
+        ...defaults,
+        defaultSelection: bot,
+        fallbackSelection: bot,
+        providers,
+      }).selection,
+    ).toBeNull();
+    // A bot chat names its profile explicitly.
+    expect(
+      resolveNewThreadModelSelection({ ...defaults, explicitSelection: bot, providers }).selection,
+    ).toEqual(bot);
+  });
   it.each([undefined])("treats an unknown reset as exhausted: %s", (resetsAt) => {
     expect(
       exhaustedUsageWindow(
