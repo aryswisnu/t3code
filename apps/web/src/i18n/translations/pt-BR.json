@@ -21919,8 +21919,22 @@
   "a294d1740aa48375": "Pressione o atalho…",
   "9648647691fbd9e4": "Alterar atalho",
   "5d79960ab601b701": "Escolher atalho",
+  "09c7a11d93edd005": "Desktop",
+  "c9524706dc1af8d1": "App",
+  "f970e955fce23e6d": ["Sessões de ", ["name"]],
   "b932b233c65bf7bf": ["Não foi possível abrir @", ["slug"]],
   "03027d58fe8e299a": "Bots",
+  "da9ea5b042584463": "Novo chat",
+  "6018d350215e713c": "Carregando sessões…",
+  "87b987aa1084c852": [
+    "Não foi possível carregar as sessões: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "65db2fa306c2b19d": "Ainda não há sessões do Hermes.",
+  "7f6e1ec0ed4646fb": "Sem título",
   "7b44f1f9376a0199": [
     "Nenhum bot ainda. Bots são seus perfis do Hermes: execute ",
     {

@@ -23419,8 +23419,22 @@
   "a294d1740aa48375": "Naciśnij skrót…",
   "9648647691fbd9e4": "Zmień skrót",
   "5d79960ab601b701": "Wybierz skrót",
+  "09c7a11d93edd005": "Komputer",
+  "c9524706dc1af8d1": "Aplikacja",
+  "f970e955fce23e6d": ["Sesje: ", ["name"]],
   "b932b233c65bf7bf": ["Nie można otworzyć @", ["slug"]],
   "03027d58fe8e299a": "Boty",
+  "da9ea5b042584463": "Nowy czat",
+  "6018d350215e713c": "Wczytywanie sesji…",
+  "87b987aa1084c852": [
+    "Nie udało się wczytać sesji: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "65db2fa306c2b19d": "Brak sesji Hermes.",
+  "7f6e1ec0ed4646fb": "Bez tytułu",
   "7b44f1f9376a0199": [
     "Brak botów. Boty to Twoje profile Hermes: uruchom ",
     {

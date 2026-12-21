@@ -21980,8 +21980,22 @@
   "a294d1740aa48375": "Tastenkürzel drücken…",
   "9648647691fbd9e4": "Tastenkürzel ändern",
   "5d79960ab601b701": "Tastenkürzel wählen",
+  "09c7a11d93edd005": "Desktop",
+  "c9524706dc1af8d1": "App",
+  "f970e955fce23e6d": ["Sitzungen von ", ["name"]],
   "b932b233c65bf7bf": ["@", ["slug"], " konnte nicht geöffnet werden"],
   "03027d58fe8e299a": "Bots",
+  "da9ea5b042584463": "Neuer Chat",
+  "6018d350215e713c": "Sitzungen werden geladen…",
+  "87b987aa1084c852": [
+    "Sitzungen konnten nicht geladen werden: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "65db2fa306c2b19d": "Noch keine Hermes-Sitzungen.",
+  "7f6e1ec0ed4646fb": "Ohne Titel",
   "7b44f1f9376a0199": [
     "Noch keine Bots. Bots sind deine Hermes-Profile: Führe ",
     {

@@ -21645,8 +21645,22 @@
   "a294d1740aa48375": "Press shortcut…",
   "9648647691fbd9e4": "Change shortcut",
   "5d79960ab601b701": "Choose shortcut",
+  "09c7a11d93edd005": "Desktop",
+  "c9524706dc1af8d1": "App",
+  "f970e955fce23e6d": ["Sessions of ", ["name"]],
   "b932b233c65bf7bf": ["Could not open @", ["slug"]],
   "03027d58fe8e299a": "Bots",
+  "da9ea5b042584463": "New chat",
+  "6018d350215e713c": "Loading sessions…",
+  "87b987aa1084c852": [
+    "Could not load sessions: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "65db2fa306c2b19d": "No Hermes sessions yet.",
+  "7f6e1ec0ed4646fb": "Untitled",
   "7b44f1f9376a0199": [
     "No bots yet. Bots are your Hermes profiles: run ",
     {

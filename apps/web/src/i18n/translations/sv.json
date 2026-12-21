@@ -21805,8 +21805,22 @@
   "a294d1740aa48375": "Tryck på kortkommando…",
   "9648647691fbd9e4": "Ändra kortkommando",
   "5d79960ab601b701": "Välj kortkommando",
+  "09c7a11d93edd005": "Dator",
+  "c9524706dc1af8d1": "App",
+  "f970e955fce23e6d": ["Sessioner för ", ["name"]],
   "b932b233c65bf7bf": ["Det gick inte att öppna @", ["slug"]],
   "03027d58fe8e299a": "Botar",
+  "da9ea5b042584463": "Ny chatt",
+  "6018d350215e713c": "Läser in sessioner…",
+  "87b987aa1084c852": [
+    "Kunde inte läsa in sessioner: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "65db2fa306c2b19d": "Inga Hermes-sessioner än.",
+  "7f6e1ec0ed4646fb": "Namnlös",
   "7b44f1f9376a0199": [
     "Inga botar än. Botar är dina Hermes-profiler: kör ",
     {

@@ -1046,7 +1046,6 @@ const REVIEWER: Bot = {
   name: "Code Reviewer",
   avatar: "C",
   color: "#6d28d9",
-  homeThreadId: ThreadId.make("thread-bot-home"),
 };
 
 // Every composer reads the bot list, so an earlier test leaves it cached and unanswered.
@@ -1101,20 +1100,61 @@ it("@ offers bots, and a message that starts with a bot's mention goes to the se
   await expect.element(editor).toHaveTextContent("");
 });
 
-it("bot chats stay out of the thread list, and the Bots view opens a bot's chat on the server's terms", async () => {
+it("bot chats stay out of the thread list; a bot expands to its Hermes sessions, which open as chats", async () => {
   const thread = threadWithHistory("thread-plain", 1);
-  const home = {
-    ...threadWithHistory("thread-bot-home", 1),
-    title: "Reviewer home",
+  const resumed = {
+    ...threadWithHistory("thread-bot-trip", 1),
+    title: "Reviewer trip chat",
     bot: REVIEWER.id,
   };
-  using _environment = installFakeEnvironment([thread, home]);
+  const fresh = { ...threadWithHistory("thread-bot-new", 1), bot: REVIEWER.id };
+  const researcher: Bot = {
+    id: BotId.make("researcher"),
+    slug: BotSlug.make("researcher"),
+    name: "Researcher",
+    avatar: "R",
+    color: "#6d28d9",
+  };
+  using _environment = installFakeEnvironment([thread, resumed, fresh]);
   await page.viewport(1400, 900);
-  using _bots = answerBots([REVIEWER]);
+  using _bots = answerBots([REVIEWER, researcher]);
+  vi.setSystemTime(Date.parse("2026-12-21T10:30:00.000Z"));
+  using _clock = { [Symbol.dispose]: () => vi.useRealTimers() };
+  const hourAgo = "2026-12-21T09:00:00.000Z";
+  using _sessions = answerRpc(WS_METHODS.botsListSessions, (input: { readonly id: string }) =>
+    Effect.succeed({
+      sessions:
+        input.id === REVIEWER.id
+          ? [
+              {
+                hermesSessionId: "20261220_101010_trip",
+                title: "Trip plan",
+                source: "telegram",
+                lastActiveAt: hourAgo,
+                messageCount: 12,
+                threadId: null,
+              },
+              {
+                hermesSessionId: "local-acp-1",
+                title: null,
+                source: "acp",
+                lastActiveAt: hourAgo,
+                messageCount: 2,
+                threadId: null,
+              },
+            ]
+          : [],
+    }),
+  );
   const opened: unknown[] = [];
-  using _home = answerRpc(WS_METHODS.botsEnsureHomeThread, (input: unknown) => {
+  using _open = answerRpc(WS_METHODS.botsOpenSession, (input: unknown) => {
     opened.push(input);
-    return Effect.succeed({ bot: REVIEWER, threadId: home.id, created: false });
+    return Effect.succeed({ threadId: resumed.id });
+  });
+  const started: unknown[] = [];
+  using _new = answerRpc(WS_METHODS.botsNewChat, (input: unknown) => {
+    started.push(input);
+    return Effect.succeed({ threadId: fresh.id });
   });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -1130,21 +1170,48 @@ it("bot chats stay out of the thread list, and the Bots view opens a bot's chat 
   });
   await expect.element(page.getByText("Answer 0 for thread-plain.")).toBeVisible();
   await expect.element(page.getByText("Thread thread-plain").first()).toBeVisible();
-  expect(page.getByText("Reviewer home").query()).toBeNull();
+  expect(page.getByText("Reviewer trip chat").query()).toBeNull();
 
   await page.getByRole("button", { name: "Bots", exact: true }).click();
   const bot = page.getByRole("button", { name: /Code Reviewer/ });
   await expect.element(bot).toBeVisible();
   // Bots are Hermes profiles, made and edited in Hermes, so T3 offers no bot settings.
   await expect.element(page.getByRole("link", { name: "Manage bots" })).not.toBeInTheDocument();
+  await expect.element(bot).toHaveAttribute("aria-expanded", "false");
   await bot.click();
+  await expect.element(bot).toHaveAttribute("aria-expanded", "true");
+  const sessions = page.getByRole("list", { name: "Sessions of Code Reviewer" });
+  await expect.element(sessions.getByRole("button", { name: "New chat" })).toBeVisible();
+  await expect.element(sessions.getByText("Trip plan")).toBeVisible();
+  await expect.element(sessions.getByText("Telegram · 1h ago")).toBeVisible();
+  await expect.element(sessions.getByText("Untitled")).toBeVisible();
+  await expect.element(sessions.getByText("THOR · 1h ago")).toBeVisible();
+
+  await page.getByRole("button", { name: /Researcher/ }).click();
+  await expect
+    .element(
+      page
+        .getByRole("list", { name: "Sessions of Researcher" })
+        .getByText("No Hermes sessions yet."),
+    )
+    .toBeVisible();
+
+  await sessions.getByRole("button", { name: /Trip plan/ }).click();
   await vi.waitFor(() =>
-    expect(router.history.location.pathname).toBe(`/${ENVIRONMENT_ID}/${home.id}`),
+    expect(router.history.location.pathname).toBe(`/${ENVIRONMENT_ID}/${resumed.id}`),
   );
-  // The server picks the home chat's Hermes profile, so the client sends no model.
-  expect(opened).toEqual([{ id: REVIEWER.id, commandId: expect.any(String) }]);
-  await expect.element(page.getByText("Answer 0 for thread-bot-home.")).toBeVisible();
+  expect(opened).toEqual([
+    { id: REVIEWER.id, hermesSessionId: "20261220_101010_trip", commandId: expect.any(String) },
+  ]);
+  await expect.element(page.getByText("Answer 0 for thread-bot-trip.")).toBeVisible();
   await expect.element(page.getByText(/Bot @reviewer/)).toBeVisible();
+
+  // The server picks the chat's Hermes profile, so the client sends no model.
+  await sessions.getByRole("button", { name: "New chat" }).click();
+  await vi.waitFor(() =>
+    expect(router.history.location.pathname).toBe(`/${ENVIRONMENT_ID}/${fresh.id}`),
+  );
+  expect(started).toEqual([{ id: REVIEWER.id, commandId: expect.any(String) }]);
 });
 
 it("the Bots view says bots come from Hermes profiles when there are none", async () => {

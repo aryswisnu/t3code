@@ -21900,8 +21900,22 @@
   "a294d1740aa48375": "Pulsa el atajo…",
   "9648647691fbd9e4": "Cambiar atajo",
   "5d79960ab601b701": "Elegir atajo",
+  "09c7a11d93edd005": "Escritorio",
+  "c9524706dc1af8d1": "App",
+  "f970e955fce23e6d": ["Sesiones de ", ["name"]],
   "b932b233c65bf7bf": ["No se pudo abrir @", ["slug"]],
   "03027d58fe8e299a": "Bots",
+  "da9ea5b042584463": "Nuevo chat",
+  "6018d350215e713c": "Cargando sesiones…",
+  "87b987aa1084c852": [
+    "No se pudieron cargar las sesiones: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "65db2fa306c2b19d": "Aún no hay sesiones de Hermes.",
+  "7f6e1ec0ed4646fb": "Sin título",
   "7b44f1f9376a0199": [
     "Aún no hay bots. Los bots son tus perfiles de Hermes: ejecuta ",
     {
