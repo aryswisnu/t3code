@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -251,6 +252,175 @@ export const readHermesSessionCwd = Effect.fn("readHermesSessionCwd")(function* 
         db.exec("PRAGMA busy_timeout = 1000");
         const row = db.prepare(HERMES_SESSION_CWD_SQL).get(sessionId);
         return typeof row?.cwd === "string" ? row.cwd.trim() : null;
+      } finally {
+        db.close();
+      }
+    },
+    catch: (cause) => new HermesStateReadError({ stateDb, cause }),
+  });
+});
+
+const LINEAGE_CHAIN_SQL = `
+  chain(id, depth) AS (
+    SELECT ?, 0
+    UNION ALL
+    SELECT child.id, chain.depth + 1
+    FROM chain
+    JOIN sessions parent ON parent.id = chain.id AND parent.end_reason = 'compression'
+    JOIN sessions child ON child.parent_session_id = parent.id
+    WHERE chain.depth < 1000
+      AND ${jsonField("child.model_config", "_branched_from")} IS NULL
+      AND ${jsonField("child.model_config", "_delegate_from")} IS NULL
+      AND ${jsonField("child.model_config", "_reset_from")} IS NULL
+  )
+`;
+
+/** Where a THOR chat's copy of a Hermes session ends: rows after `afterId`, or after `afterTimestamp` with none. */
+export interface HermesMessagesCursor {
+  readonly afterId: number | null;
+  readonly afterTimestamp: number;
+}
+
+// Compaction re-inserts kept messages under new ids: in place with the same display identity or
+// uid, or into a compression continuation as a plain copy. Hermes' display read shows them once.
+const MESSAGES_SINCE_SQL = `
+  WITH RECURSIVE ${LINEAGE_CHAIN_SQL},
+  lineage AS (SELECT m.* FROM chain JOIN messages m ON m.session_id = chain.id)
+  SELECT m.id, m.role, m.content, m.reasoning_content, m.reasoning, m.timestamp
+  FROM lineage m
+  WHERE m.id > ? AND m.id <= ? AND m.timestamp > ?
+    AND m.role IN ('user', 'assistant')
+    AND (m.active = 1 OR m.compacted = 1)
+    AND COALESCE(m._compressed_summary, 0) = 0
+    AND COALESCE(m.content, '') NOT LIKE '[CONTEXT COMPACTION%'
+    AND NOT EXISTS (
+      SELECT 1 FROM lineage earlier
+      WHERE earlier.id < m.id AND (
+        (m.display_identity IS NOT NULL AND earlier.session_id = m.session_id
+          AND earlier.display_identity = m.display_identity)
+        OR (m.message_uid IS NOT NULL AND earlier.message_uid = m.message_uid)
+        OR (earlier.session_id <> m.session_id AND earlier.role = m.role
+          AND earlier.content = m.content)
+      )
+    )
+  ORDER BY m.id
+`;
+
+const MAX_MESSAGE_ID_SQL = `
+  WITH RECURSIVE ${LINEAGE_CHAIN_SQL}
+  SELECT MAX(m.id) AS max_id FROM chain JOIN messages m ON m.session_id = chain.id
+`;
+
+/** The queries behind {@link HermesMessageRows}: the lineage's highest id, then its rows up to it. */
+export const HERMES_MESSAGES_QUERIES = {
+  maxId: MAX_MESSAGE_ID_SQL,
+  messages: MESSAGES_SINCE_SQL,
+} as const;
+
+/** The parameters of {@link HERMES_MESSAGES_QUERIES}' message query. */
+export const hermesMessagesParams = (
+  sessionId: string,
+  cursor: HermesMessagesCursor,
+  maxId: number,
+) => [sessionId, cursor.afterId ?? 0, maxId, cursor.afterId === null ? cursor.afterTimestamp : 0];
+
+interface MessageRow {
+  readonly id: number;
+  readonly role: string;
+  readonly content: string | null;
+  readonly reasoning_content: string | null;
+  readonly reasoning: string | null;
+  readonly timestamp: number;
+}
+
+export interface HermesMessageRows {
+  readonly maxId: number | null;
+  readonly rows: ReadonlyArray<MessageRow>;
+}
+
+/** One message Hermes stored, as a chat shows it. */
+export interface HermesMessage {
+  /** Unique within the session lineage. */
+  readonly key: string;
+  readonly role: "user" | "assistant" | "reasoning";
+  readonly text: string;
+  /** ISO time. */
+  readonly createdAt: string;
+}
+
+export interface HermesMessagesSince {
+  /** The lineage's highest message id, read before its rows; null when it has none. */
+  readonly maxId: number | null;
+  readonly messages: ReadonlyArray<HermesMessage>;
+}
+
+// acp_adapter/server.py `_flatten_history_text`: a string, or a JSON list of text parts.
+const flattenText = (value: string | null): string => {
+  if (value === null) return "";
+  const trimmed = value.trim();
+  if (!trimmed.startsWith("[")) return trimmed;
+  let parts: unknown;
+  try {
+    parts = JSON.parse(trimmed);
+  } catch {
+    return trimmed;
+  }
+  if (!Array.isArray(parts)) return trimmed;
+  return parts
+    .flatMap((part): Array<string> => {
+      if (typeof part === "string") return [part];
+      if (typeof part !== "object" || part === null) return [];
+      const { text, type, content } = part as Record<string, unknown>;
+      if (typeof text === "string") return [text];
+      return type === "text" && typeof content === "string" ? [content] : [];
+    })
+    .map((part) => part.trim())
+    .filter((part) => part !== "")
+    .join("\n")
+    .trim();
+};
+
+/** The rows as `session/load` replays them: user text, else assistant reasoning then text. */
+export const foldHermesMessages = (rows: HermesMessageRows): HermesMessagesSince => ({
+  maxId: rows.maxId,
+  messages: rows.rows.flatMap((row): Array<HermesMessage> => {
+    const createdAt = DateTime.formatIso(DateTime.makeUnsafe(row.timestamp * 1000));
+    const text = flattenText(row.content);
+    const message = (role: HermesMessage["role"], value: string, key: string) =>
+      value === "" ? [] : [{ key, role, text: value, createdAt }];
+    if (row.role === "user") return message("user", text, String(row.id));
+    const reasoning = flattenText(row.reasoning_content) || flattenText(row.reasoning);
+    return [
+      ...message("reasoning", reasoning, `${row.id}-reasoning`),
+      ...message("assistant", text, String(row.id)),
+    ];
+  }),
+});
+
+/**
+ * The messages of a session's lineage after the cursor, and its highest message id. The
+ * database is opened read-only.
+ */
+export const readHermesMessagesSince = Effect.fn("readHermesMessagesSince")(function* (
+  stateDb: string,
+  sessionId: string,
+  cursor: HermesMessagesCursor,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  if (!(yield* fs.exists(stateDb).pipe(Effect.orElseSucceed(() => false)))) {
+    return { maxId: null, messages: [] } satisfies HermesMessagesSince;
+  }
+  return yield* Effect.try({
+    try: () => {
+      const db = new NodeSqlite.DatabaseSync(stateDb, { readOnly: true });
+      try {
+        db.exec("PRAGMA busy_timeout = 1000");
+        const maxId = db.prepare(HERMES_MESSAGES_QUERIES.maxId).get(sessionId)?.max_id;
+        if (typeof maxId !== "number") return { maxId: null, messages: [] };
+        const rows = db
+          .prepare(HERMES_MESSAGES_QUERIES.messages)
+          .all(...hermesMessagesParams(sessionId, cursor, maxId)) as unknown as Array<MessageRow>;
+        return foldHermesMessages({ maxId, rows });
       } finally {
         db.close();
       }

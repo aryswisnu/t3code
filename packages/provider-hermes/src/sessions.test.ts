@@ -1,11 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as NodeSqlite from "node:sqlite";
 
-import { hermesProfileHome, readHermesSessions } from "./sessions.ts";
+import { hermesProfileHome, readHermesMessagesSince, readHermesSessions } from "./sessions.ts";
 
 interface Row {
   readonly id: string;
@@ -221,5 +222,134 @@ describe("hermesProfileHome", () => {
         "/h/profiles/cto-assistant",
       );
     }).pipe(Effect.provide(NodeServices.layer)),
+  );
+});
+
+const at = (seconds: number) => DateTime.formatIso(DateTime.makeUnsafe(seconds * 1000));
+
+// The messages columns the incremental reader uses, under their real names.
+const makeMessagesDb = (file: string) =>
+  Effect.sync(() => {
+    const db = new NodeSqlite.DatabaseSync(file);
+    db.exec(`
+      CREATE TABLE sessions (
+        id TEXT PRIMARY KEY, model_config TEXT, parent_session_id TEXT, end_reason TEXT
+      );
+      CREATE TABLE messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL,
+        content TEXT, timestamp REAL NOT NULL, reasoning TEXT, reasoning_content TEXT,
+        active INTEGER NOT NULL DEFAULT 1, compacted INTEGER NOT NULL DEFAULT 0,
+        _compressed_summary INTEGER NOT NULL DEFAULT 0, display_identity BLOB, message_uid TEXT
+      );
+      INSERT INTO sessions VALUES ('root', NULL, NULL, 'compression');
+      INSERT INTO sessions VALUES ('tip', NULL, 'root', NULL);
+      INSERT INTO sessions VALUES ('branch', '{"_branched_from":"root"}', 'root', NULL);
+    `);
+    const insert = db.prepare(
+      `INSERT INTO messages (session_id, role, content, timestamp, reasoning_content, active,
+         compacted, _compressed_summary, display_identity, message_uid)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const rows: ReadonlyArray<unknown[]> = [
+      ["root", "user", "hello", 100, null, 1, 0, 0, "u1", "uid-1"],
+      ["root", "assistant", "hi", 101, "thinking", 1, 0, 0, "a1", "uid-2"],
+      ["root", "tool", "{}", 102, null, 1, 0, 0, null, null],
+      // The compression continuation starts with a summary and copies of kept messages.
+      [
+        "tip",
+        "user",
+        "[CONTEXT COMPACTION — REFERENCE ONLY] earlier turns",
+        200,
+        null,
+        1,
+        0,
+        0,
+        null,
+        null,
+      ],
+      ["tip", "assistant", "hi", 200, null, 1, 0, 0, null, null],
+      ["branch", "user", "elsewhere", 201, null, 1, 0, 0, null, null],
+      [
+        "tip",
+        "user",
+        '[{"type":"text","text":"from the phone"}]',
+        210,
+        null,
+        1,
+        0,
+        0,
+        "u2",
+        "uid-3",
+      ],
+      ["tip", "assistant", "", 211, "only thoughts", 1, 0, 0, "a2", "uid-4"],
+      ["tip", "assistant", "summary", 212, null, 1, 0, 1, null, null],
+      // In-place compaction re-inserts a kept message under its display identity.
+      ["tip", "user", "from the phone", 213, null, 1, 0, 0, "u2", "uid-5"],
+      ["tip", "assistant", "rewound", 214, null, 0, 0, 0, "a3", "uid-6"],
+      ["tip", "assistant", "answer", 215, null, 1, 0, 0, "a4", "uid-7"],
+    ];
+    for (const row of rows) insert.run(...(row as [string]));
+    db.close();
+  });
+
+describe("readHermesMessagesSince", () => {
+  it.effect("reads the lineage's new messages once each, as session/load replays them", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-hermes-messages-" });
+      const file = path.join(dir, "state.db");
+      yield* makeMessagesDb(file);
+      const since = yield* readHermesMessagesSince(file, "root", {
+        afterId: 3,
+        afterTimestamp: 0,
+      });
+      assert.deepStrictEqual(since, {
+        maxId: 12,
+        messages: [
+          {
+            key: "7",
+            role: "user",
+            text: "from the phone",
+            createdAt: at(210),
+          },
+          {
+            key: "8-reasoning",
+            role: "reasoning",
+            text: "only thoughts",
+            createdAt: at(211),
+          },
+          { key: "12", role: "assistant", text: "answer", createdAt: at(215) },
+        ],
+      });
+      assert.deepStrictEqual(
+        yield* readHermesMessagesSince(file, "root", { afterId: null, afterTimestamp: 214 }),
+        { maxId: 12, messages: since.messages.slice(2) },
+      );
+      assert.deepStrictEqual(
+        (yield* readHermesMessagesSince(file, "root", {
+          afterId: null,
+          afterTimestamp: 0,
+        })).messages
+          .slice(0, 3)
+          .map((message) => [message.key, message.role, message.text]),
+        [
+          ["1", "user", "hello"],
+          ["2-reasoning", "reasoning", "thinking"],
+          ["2", "assistant", "hi"],
+        ],
+      );
+      assert.deepStrictEqual(
+        yield* readHermesMessagesSince(file, "root", { afterId: 12, afterTimestamp: 0 }),
+        { maxId: 12, messages: [] },
+      );
+      assert.deepStrictEqual(
+        yield* readHermesMessagesSince(path.join(dir, "missing.db"), "root", {
+          afterId: null,
+          afterTimestamp: 0,
+        }),
+        { maxId: null, messages: [] },
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
