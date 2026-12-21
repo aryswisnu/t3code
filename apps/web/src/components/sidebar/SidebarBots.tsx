@@ -60,7 +60,7 @@ function SessionTime({ at }: { readonly at: string }) {
   return formatRelativeTimeLabel(at, Date.parse(`${nowMinute}:00.000Z`), m);
 }
 
-/** A bot's Hermes sessions, from every surface, with a new chat on top. */
+/** A bot's Hermes sessions, from every surface, with a new chat and its main chat on top. */
 function BotSessions(props: {
   readonly environmentId: EnvironmentId;
   readonly bot: Bot;
@@ -115,9 +115,16 @@ function BotSessions(props: {
               aria-disabled={props.busy}
               onClick={() => props.onOpen(session)}
             >
+              {session.isMain ? (
+                <BotAvatar
+                  avatar={props.bot.avatar}
+                  color={props.bot.color}
+                  imageUrl={props.bot.avatarUrl}
+                />
+              ) : null}
               <span className="flex min-w-0 flex-1 flex-col items-start">
                 <span className="w-full truncate text-start">
-                  {session.title ?? <T>Untitled</T>}
+                  {session.isMain ? <T>Main chat</T> : (session.title ?? <T>Untitled</T>)}
                 </span>
                 <span className="w-full truncate text-start text-2xs text-muted-foreground">
                   <SessionSource source={session.source} /> ·{" "}

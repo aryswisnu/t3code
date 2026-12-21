@@ -1127,6 +1127,15 @@ it("bot chats stay out of the thread list; a bot expands to its Hermes sessions,
         input.id === REVIEWER.id
           ? [
               {
+                hermesSessionId: "local-bot-chat-tip",
+                title: "Bot Chat",
+                source: "desktop",
+                lastActiveAt: hourAgo,
+                messageCount: 220,
+                threadId: null,
+                isMain: true,
+              },
+              {
                 hermesSessionId: "20261220_101010_trip",
                 title: "Trip plan",
                 source: "telegram",
@@ -1182,6 +1191,14 @@ it("bot chats stay out of the thread list; a bot expands to its Hermes sessions,
   await expect.element(bot).toHaveAttribute("aria-expanded", "true");
   const sessions = page.getByRole("list", { name: "Sessions of Code Reviewer" });
   await expect.element(sessions.getByRole("button", { name: "New chat" })).toBeVisible();
+  // The bot's main chat (Hermes' hidden "Bot Chat") leads its sessions, under the bot's avatar.
+  await vi.waitFor(() => {
+    const [, main, next] = sessions.element().querySelectorAll(":scope > li");
+    expect(main?.textContent).toBe("CMain chatDesktop · 1h ago");
+    expect(main?.querySelector("span[aria-hidden='true']")?.textContent).toBe("C");
+    expect(next?.textContent).toBe("Trip planTelegram · 1h ago");
+  });
+  expect(sessions.getByText("Bot Chat").query()).toBeNull();
   await expect.element(sessions.getByText("Trip plan")).toBeVisible();
   await expect.element(sessions.getByText("Telegram · 1h ago")).toBeVisible();
   await expect.element(sessions.getByText("Untitled")).toBeVisible();

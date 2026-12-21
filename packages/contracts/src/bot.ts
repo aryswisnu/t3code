@@ -79,6 +79,8 @@ export const BotSession = Schema.Struct({
   messageCount: NonNegativeInt,
   /** The THOR chat that continues this session, if one does. */
   threadId: Schema.NullOr(ThreadId),
+  /** The bot's main chat, Hermes' "Bot Chat": listed first though Hermes hides it. */
+  isMain: Schema.optionalKey(Schema.Boolean),
 });
 export type BotSession = typeof BotSession.Type;
 

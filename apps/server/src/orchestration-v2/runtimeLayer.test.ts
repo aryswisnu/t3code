@@ -5796,7 +5796,8 @@ it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))("Hermes profile bots", (
             id TEXT PRIMARY KEY, source TEXT NOT NULL, created_source TEXT, model_config TEXT,
             parent_session_id TEXT, started_at REAL NOT NULL, ended_at REAL, end_reason TEXT,
             message_count INTEGER DEFAULT 0, title TEXT, last_activity_at REAL,
-            archived INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0
+            archived INTEGER NOT NULL DEFAULT 0, auto_archived INTEGER NOT NULL DEFAULT 0,
+            hidden INTEGER NOT NULL DEFAULT 0
           );
           CREATE TABLE messages (
             id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL,

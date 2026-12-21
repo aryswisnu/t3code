@@ -75,7 +75,7 @@ it.layer(layer)("BotService", (it) => {
     }),
   );
 
-  it.effect("lists a profile's Hermes sessions from its own state.db, newest first", () =>
+  it.effect("lists a profile's Hermes sessions from its own state.db, main chat then newest", () =>
     Effect.gen(function* () {
       const bots = yield* BotService.BotService;
       const path = yield* Path.Path;
@@ -88,7 +88,8 @@ it.layer(layer)("BotService", (it) => {
           id TEXT PRIMARY KEY, source TEXT NOT NULL, created_source TEXT, model_config TEXT,
           parent_session_id TEXT, started_at REAL NOT NULL, ended_at REAL, end_reason TEXT,
           message_count INTEGER DEFAULT 0, title TEXT, last_activity_at REAL,
-          archived INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0
+          archived INTEGER NOT NULL DEFAULT 0, auto_archived INTEGER NOT NULL DEFAULT 0,
+          hidden INTEGER NOT NULL DEFAULT 0
         );
         CREATE TABLE messages (
           id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL,
@@ -97,7 +98,9 @@ it.layer(layer)("BotService", (it) => {
         INSERT INTO sessions (id, source, started_at, message_count, title)
           VALUES ('s-telegram', 'telegram', 1798761600, 4, 'Groceries'),
                  ('s-cli', 'cli', 1798848000, 2, NULL),
-                 ('s-cron', 'cron', 1798934400, 2, 'Nightly');
+                 ('s-cron', 'cron', 1798934400, 2, 'Nightly'),
+                 ('s-bot', 'local', 1798675200, 3, 'Bot Chat');
+        UPDATE sessions SET hidden = 1 WHERE id = 's-bot';
         INSERT INTO messages (session_id, role, content, timestamp)
           VALUES ('s-cli', 'user', 'Fix the build', 1798848060);
       `);
@@ -105,12 +108,22 @@ it.layer(layer)("BotService", (it) => {
 
       assert.deepStrictEqual(yield* bots.listSessions(BotId.make("cto_assistant")), [
         {
+          hermesSessionId: "s-bot",
+          title: "Bot Chat",
+          source: "local",
+          lastActiveAt: "2026-12-31T00:00:00.000Z",
+          messageCount: 3,
+          threadId: null,
+          isMain: true,
+        },
+        {
           hermesSessionId: "s-cli",
           title: "Fix the build",
           source: "cli",
           lastActiveAt: "2027-01-02T00:01:00.000Z",
           messageCount: 2,
           threadId: null,
+          isMain: false,
         },
         {
           hermesSessionId: "s-telegram",
@@ -119,6 +132,7 @@ it.layer(layer)("BotService", (it) => {
           lastActiveAt: "2027-01-01T00:00:00.000Z",
           messageCount: 4,
           threadId: null,
+          isMain: false,
         },
       ]);
       // The default profile has no state.db yet.

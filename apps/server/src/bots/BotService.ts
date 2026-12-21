@@ -320,6 +320,7 @@ const make = Effect.gen(function* () {
       lastActiveAt: DateTime.formatIso(DateTime.makeUnsafe(session.lastActiveAt * 1000)),
       messageCount: session.messageCount,
       threadId: session.threadId,
+      isMain: session.isMain,
     }));
   });
 
