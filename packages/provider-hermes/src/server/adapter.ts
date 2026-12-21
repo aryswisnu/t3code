@@ -28,6 +28,7 @@ import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import { HERMES_DEFAULT_PROFILE, hermesRoot } from "../profiles.ts";
+import { hermesRemoteCommand, hermesSshArgs, readRemoteHermesWorkspace } from "../remote.ts";
 import { hermesProfileHome, readHermesSessionCwd } from "../sessions.ts";
 import { HermesSettings } from "../settings.ts";
 
@@ -38,16 +39,24 @@ const DEFAULT_HERMES_SETTINGS = Schema.decodeSync(HermesSettings)({});
 export const hermesProfileFor = (selection: Pick<ModelSelection, "model">): string =>
   selection.model.trim() || HERMES_DEFAULT_PROFILE;
 
-/** `hermes -p <profile> acp`: the profile is fixed for the process, so a session runs one bot. */
+/**
+ * `hermes -p <profile> acp`: the profile is fixed for the process, so a session runs one bot.
+ * With an SSH host it runs there under `ssh -T`; ending ssh closes Hermes' stdin, so Hermes exits.
+ */
 export function hermesAcpSpawnInput(
-  settings: Pick<HermesSettings, "binaryPath">,
+  settings: Pick<HermesSettings, "binaryPath"> & Partial<Pick<HermesSettings, "sshHost">>,
   profile: string,
   cwd: string,
   environment?: NodeJS.ProcessEnv,
 ): AcpSessionRuntime.AcpSpawnInput {
+  const args = ["-p", profile, "acp"];
   return {
-    command: settings.binaryPath || "hermes",
-    args: ["-p", profile, "acp"],
+    ...(settings.sshHost
+      ? {
+          command: "ssh",
+          args: hermesSshArgs(settings.sshHost, hermesRemoteCommand(settings.binaryPath, args)),
+        }
+      : { command: settings.binaryPath || "hermes", args }),
     cwd,
     ...(environment === undefined ? {} : { env: environment }),
   };
@@ -102,7 +111,7 @@ function makeHermesAcpAdapterFlavor(
     driver: HERMES_PROVIDER,
     runtimeHarness: "Hermes",
     capabilities: AcpProviderCapabilitiesV2,
-    makeRuntime: (input) => {
+    makeRuntime: Effect.fn("HermesAdapterV2.makeRuntime")(function* (input) {
       const {
         runtimePolicy: _runtimePolicy,
         processEnvironment,
@@ -111,26 +120,34 @@ function makeHermesAcpAdapterFlavor(
       } = input;
       const profile = hermesProfileFor(modelSelection);
       const environment = { ...options.environment, ...processEnvironment };
-      return (
-        input.resumeSessionId === undefined
-          ? Effect.succeed(input.cwd)
-          : resumeCwd(host, environment, profile, input.resumeSessionId, input.cwd)
-      ).pipe(
-        Effect.flatMap((cwd) =>
-          Layer.build(
-            AcpSessionRuntime.layer({
-              ...runtimeOptions,
-              cwd,
-              spawn: hermesAcpSpawnInput(options.settings, profile, cwd, environment),
-            }),
-          ),
-        ),
-        Effect.flatMap((context) =>
-          Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(Effect.provide(context)),
-        ),
-        Effect.tap((runtime) => Effect.sync(() => runtimeProfiles.set(runtime, profile))),
+      const sshHost = options.settings.sshHost;
+      // A remote Hermes works in a remote folder; ssh itself starts in the local project folder.
+      const cwd = sshHost
+        ? yield* readRemoteHermesWorkspace(
+            { host: sshHost, binaryPath: options.settings.binaryPath, environment },
+            profile,
+            input.resumeSessionId,
+          ).pipe(
+            Effect.mapError(
+              (cause) => new EffectAcpErrors.AcpSpawnError({ command: "ssh", cause }),
+            ),
+          )
+        : input.resumeSessionId === undefined
+          ? input.cwd
+          : yield* resumeCwd(host, environment, profile, input.resumeSessionId, input.cwd);
+      const context = yield* Layer.build(
+        AcpSessionRuntime.layer({
+          ...runtimeOptions,
+          cwd,
+          spawn: hermesAcpSpawnInput(options.settings, profile, input.cwd, environment),
+        }),
       );
-    },
+      const runtime = yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
+        Effect.provide(context),
+      );
+      runtimeProfiles.set(runtime, profile);
+      return runtime;
+    }),
     // The profile picks Hermes' model, so T3 writes no model option. Another profile needs a new process.
     applyModelSelection: ({ runtime, modelSelection }) => {
       const running = runtimeProfiles.get(runtime);

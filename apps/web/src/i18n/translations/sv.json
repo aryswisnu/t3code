@@ -18571,6 +18571,8 @@
   "55c5e772a15a272b": "Sökväg till OpenCode-binären.",
   "1ec0f61ca6909a58": "Leave blank to let THOR Agent spawn the server when needed.",
   "85ed7d87f9d82e97": "Lagras separat på värden.",
+  "e28385eba8625584": "Kör på SSH-värd",
+  "65d5725f1c13a862": "Lämna tomt för att köra Hermes på den här Macen.",
   "05100e67460b0231": "Sökväg till binären för kodagenten Pi.",
   "0cd1d572e8d4d0de": "Extra CLI-argument som skickas till pi --mode rpc när sessionen startar.",
   "5de5b5e2925cbf52": "Begränsad till ett repo, projekt eller en arbetsyta. Skapa den i Bitbucket-inställningarna för det objektet.",

@@ -17431,6 +17431,8 @@
   "55c5e772a15a272b": "OpenCode 可执行文件的路径。",
   "1ec0f61ca6909a58": "Leave blank to let THOR Agent spawn the server when needed.",
   "85ed7d87f9d82e97": "单独存储在主机上。",
+  "e28385eba8625584": "在 SSH 主机上运行",
+  "65d5725f1c13a862": "留空则在这台 Mac 上运行 Hermes。",
   "05100e67460b0231": "Pi 编码智能体可执行文件的路径。",
   "0cd1d572e8d4d0de": "启动智能体会话时传给 pi --mode rpc 的额外 CLI 参数。",
   "5de5b5e2925cbf52": "作用范围为一个仓库、项目或工作区。请在该项的 Bitbucket 设置中创建。",

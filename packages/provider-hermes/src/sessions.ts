@@ -93,59 +93,104 @@ interface SegmentRow {
   readonly last_active: number;
 }
 
-const firstUserMessage = (db: NodeSqlite.DatabaseSync, ids: ReadonlyArray<string>) => {
-  const row = db
-    .prepare(
-      `SELECT content FROM messages
-       WHERE session_id IN (${ids.map(() => "?").join(", ")})
-         AND role = 'user' AND TRIM(COALESCE(content, '')) <> ''
-       ORDER BY timestamp, id LIMIT 1`,
-    )
-    .get(...ids);
-  return typeof row?.content === "string"
-    ? row.content.replace(/\s+/g, " ").trim().slice(0, TITLE_PREVIEW_LENGTH)
-    : null;
+// Each listed segment's first non-blank user message, the title of a lineage that has none. Its
+// head is enough for the preview and keeps a remote read small.
+const FIRST_USER_MESSAGES_SQL = `
+  SELECT m.session_id, SUBSTR(m.content, 1, 1000) AS content, m.timestamp, m.id
+  FROM json_each(?) ids
+  JOIN messages m ON m.id = (
+    SELECT first.id FROM messages first
+    WHERE first.session_id = ids.value
+      AND first.role = 'user' AND TRIM(COALESCE(first.content, '')) <> ''
+    ORDER BY first.timestamp, first.id LIMIT 1
+  )
+`;
+
+interface FirstUserMessageRow {
+  readonly session_id: string;
+  readonly content: string;
+  readonly timestamp: number;
+  readonly id: number;
+}
+
+/** The rows a profile's sessions fold from, read the same way from a local or a remote state.db. */
+export interface HermesStateRows {
+  readonly segments: ReadonlyArray<SegmentRow>;
+  readonly firstUserMessages: ReadonlyArray<FirstUserMessageRow>;
+}
+
+/**
+ * The queries behind {@link HermesStateRows}: the lineage segments, then the first user
+ * messages of the segment ids it returned, passed as one JSON array.
+ */
+export const HERMES_STATE_QUERIES = {
+  segments: { sql: LINEAGES_SQL, params: HIDDEN_SOURCES },
+  firstUserMessages: { sql: FIRST_USER_MESSAGES_SQL },
+} as const;
+
+const readStateRows = (db: NodeSqlite.DatabaseSync): HermesStateRows => {
+  const segments = db
+    .prepare(HERMES_STATE_QUERIES.segments.sql)
+    .all(...HERMES_STATE_QUERIES.segments.params) as unknown as Array<SegmentRow>;
+  const firstUserMessages = db
+    .prepare(HERMES_STATE_QUERIES.firstUserMessages.sql)
+    .all(
+      JSON.stringify(segments.map((segment) => segment.id)),
+    ) as unknown as Array<FirstUserMessageRow>;
+  return { segments, firstUserMessages };
 };
 
-const readLineages = (
-  db: NodeSqlite.DatabaseSync,
-  options: { readonly limit?: number; readonly id?: string },
+/** The sessions `hermes sessions list` shows, newest first, folded from a state.db's rows. */
+export const foldHermesSessions = (
+  rows: HermesStateRows,
+  options: { readonly limit?: number; readonly id?: string } = {},
 ): ReadonlyArray<HermesSession> => {
-  const rows = db.prepare(LINEAGES_SQL).all(...HIDDEN_SOURCES) as unknown as Array<SegmentRow>;
   const lineages = new Map<string, Array<SegmentRow>>();
-  for (const row of rows) {
+  for (const row of rows.segments) {
     const segments = lineages.get(row.root_id);
     if (segments === undefined) lineages.set(row.root_id, [row]);
     else segments.push(row);
   }
+  const firstUserMessages = new Map(rows.firstUserMessages.map((row) => [row.session_id, row]));
+  const firstUserMessage = (ids: ReadonlyArray<string>) => {
+    const first = ids
+      .flatMap((id) => firstUserMessages.get(id) ?? [])
+      .reduce<FirstUserMessageRow | undefined>(
+        (earliest, row) =>
+          earliest === undefined ||
+          row.timestamp < earliest.timestamp ||
+          (row.timestamp === earliest.timestamp && row.id < earliest.id)
+            ? row
+            : earliest,
+        undefined,
+      );
+    return first === undefined
+      ? null
+      : first.content.replace(/\s+/g, " ").trim().slice(0, TITLE_PREVIEW_LENGTH);
+  };
   const sessions = [...lineages.values()]
     .filter(
       (segments) =>
         segments.some((segment) => (segment.message_count ?? 0) > 0) &&
         (options.id === undefined || segments.some((segment) => segment.id === options.id)),
     )
-    .map((segments) => {
+    .map((segments): HermesSession => {
       const root = segments[0]!;
       const tip = segments.at(-1)!;
       return {
-        segments,
-        session: {
-          id: tip.id,
-          lineageIds: segments.map((segment) => segment.id),
-          title: segments.findLast((segment) => segment.title?.trim())?.title?.trim() ?? null,
-          // Gateway rows store `local` and keep the surface that made them.
-          source: root.source === "local" ? (root.created_source ?? root.source) : root.source,
-          lastActiveAt: tip.last_active,
-          messageCount: tip.message_count ?? 0,
-        } satisfies HermesSession,
+        id: tip.id,
+        lineageIds: segments.map((segment) => segment.id),
+        title: segments.findLast((segment) => segment.title?.trim())?.title?.trim() ?? null,
+        // Gateway rows store `local` and keep the surface that made them.
+        source: root.source === "local" ? (root.created_source ?? root.source) : root.source,
+        lastActiveAt: tip.last_active,
+        messageCount: tip.message_count ?? 0,
       };
     })
-    .toSorted((a, b) => b.session.lastActiveAt - a.session.lastActiveAt)
+    .toSorted((a, b) => b.lastActiveAt - a.lastActiveAt)
     .slice(0, options.limit);
-  return sessions.map(({ session }) =>
-    session.title === null
-      ? { ...session, title: firstUserMessage(db, session.lineageIds) }
-      : session,
+  return sessions.map((session) =>
+    session.title === null ? { ...session, title: firstUserMessage(session.lineageIds) } : session,
   );
 };
 
@@ -164,7 +209,7 @@ export const readHermesSessions = Effect.fn("readHermesSessions")(function* (
       const db = new NodeSqlite.DatabaseSync(stateDb, { readOnly: true });
       try {
         db.exec("PRAGMA busy_timeout = 1000");
-        return readLineages(db, options);
+        return foldHermesSessions(readStateRows(db), options);
       } finally {
         db.close();
       }
@@ -173,8 +218,8 @@ export const readHermesSessions = Effect.fn("readHermesSessions")(function* (
   });
 });
 
-// The bound id and the compression continuations Hermes rotated to after it.
-const SESSION_CWD_SQL = `
+/** The cwd of the bound id or a compression continuation Hermes rotated to after it, latest first. */
+export const HERMES_SESSION_CWD_SQL = `
   WITH RECURSIVE chain(id, depth) AS (
     SELECT ?, 0
     UNION ALL
@@ -204,7 +249,7 @@ export const readHermesSessionCwd = Effect.fn("readHermesSessionCwd")(function* 
       const db = new NodeSqlite.DatabaseSync(stateDb, { readOnly: true });
       try {
         db.exec("PRAGMA busy_timeout = 1000");
-        const row = db.prepare(SESSION_CWD_SQL).get(sessionId);
+        const row = db.prepare(HERMES_SESSION_CWD_SQL).get(sessionId);
         return typeof row?.cwd === "string" ? row.cwd.trim() : null;
       } finally {
         db.close();

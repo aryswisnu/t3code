@@ -17799,6 +17799,8 @@
   "55c5e772a15a272b": "OpenCode バイナリのパスです。",
   "1ec0f61ca6909a58": "Leave blank to let THOR Agent spawn the server when needed.",
   "85ed7d87f9d82e97": "ホストに別途保存されます。",
+  "e28385eba8625584": "SSH ホストで実行",
+  "65d5725f1c13a862": "空のままにすると、この Mac で Hermes を実行します。",
   "05100e67460b0231": "Pi コーディングエージェントのバイナリのパスです。",
   "0cd1d572e8d4d0de": "セッション開始時に pi --mode rpc に渡す追加の CLI 引数です。",
   "5de5b5e2925cbf52": "1 つのリポジトリ、プロジェクト、またはワークスペースに限定されます。その項目の Bitbucket 設定で作成してください。",

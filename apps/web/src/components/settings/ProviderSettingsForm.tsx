@@ -214,6 +214,8 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
     msg("Leave blank to let THOR Agent spawn the server when needed."),
   ],
   ["Stored separately on the host.", msg("Stored separately on the host.")],
+  ["Run on SSH host", msg("Run on SSH host")],
+  ["Leave empty to run Hermes on this Mac.", msg("Leave empty to run Hermes on this Mac.")],
   ["Path to the Pi coding agent binary.", msg("Path to the Pi coding agent binary.")],
   [
     "Additional CLI arguments passed to pi --mode rpc on session start.",

@@ -19,6 +19,10 @@
       "types": "./src/sessions.ts",
       "import": "./src/sessions.ts"
     },
+    "./remote": {
+      "types": "./src/remote.ts",
+      "import": "./src/remote.ts"
+    },
     "./server": {
       "types": "./src/server.ts",
       "import": "./src/server.ts"

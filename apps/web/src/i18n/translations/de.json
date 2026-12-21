@@ -18738,6 +18738,8 @@
   "55c5e772a15a272b": "Pfad zur OpenCode-Binärdatei.",
   "1ec0f61ca6909a58": "Leave blank to let THOR Agent spawn the server when needed.",
   "85ed7d87f9d82e97": "Wird separat auf dem Host gespeichert.",
+  "e28385eba8625584": "Auf SSH-Host ausführen",
+  "65d5725f1c13a862": "Leer lassen, um Hermes auf diesem Mac auszuführen.",
   "05100e67460b0231": "Pfad zur Binärdatei des Pi-Coding-Agenten.",
   "0cd1d572e8d4d0de": "Zusätzliche CLI-Argumente, die beim Sitzungsstart an pi --mode rpc übergeben werden.",
   "5de5b5e2925cbf52": "Auf ein Repository, Projekt oder einen Arbeitsbereich beschränkt. Erstelle es in den Bitbucket-Einstellungen dieses Elements.",

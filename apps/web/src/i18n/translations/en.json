@@ -18446,6 +18446,8 @@
   "55c5e772a15a272b": "Path to the OpenCode binary.",
   "1ec0f61ca6909a58": "Leave blank to let THOR Agent spawn the server when needed.",
   "85ed7d87f9d82e97": "Stored separately on the host.",
+  "e28385eba8625584": "Run on SSH host",
+  "65d5725f1c13a862": "Leave empty to run Hermes on this Mac.",
   "05100e67460b0231": "Path to the Pi coding agent binary.",
   "0cd1d572e8d4d0de": "Additional CLI arguments passed to pi --mode rpc on session start.",
   "5de5b5e2925cbf52": "Scoped to one repository, project, or workspace. Create it in that item's Bitbucket settings.",

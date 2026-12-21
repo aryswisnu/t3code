@@ -126,7 +126,7 @@ const continueBoundSession = (storedCwd: (dir: string) => string) =>
     const instanceId = ProviderInstanceId.make("hermes");
     const adapter = yield* makeHermesAdapterV2({
       instanceId,
-      settings: { enabled: true, binaryPath: binary },
+      settings: { enabled: true, binaryPath: binary, sshHost: "" },
       environment: { ...process.env, FAKE_HERMES_LOG: log, HERMES_HOME: hermesHome },
       selfInvocation: yield* resolveSelfInvocation(),
     });

@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { BotId } from "@t3tools/contracts";
+import { BotId, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -9,6 +9,7 @@ import * as Path from "effect/Path";
 import * as NodeSqlite from "node:sqlite";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as BotService from "./BotService.ts";
 
 // A fake Hermes root per test run; the real ~/.hermes is never read.
@@ -30,7 +31,13 @@ const hermesHome = Layer.effect(
 );
 
 const layer = BotService.layer.pipe(
-  Layer.provideMerge(Layer.mergeAll(SqlitePersistence.layerMemory, hermesHome)),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      SqlitePersistence.layerMemory,
+      hermesHome,
+      ServerSettings.ServerSettingsService.layerTest(),
+    ),
+  ),
   Layer.provideMerge(NodeServices.layer),
 );
 
@@ -118,6 +125,64 @@ it.layer(layer)("BotService", (it) => {
       assert.deepStrictEqual(yield* bots.listSessions(BotId.make("default")), []);
       const missing = yield* Effect.flip(bots.listSessions(BotId.make("missing")));
       assert.strictEqual(missing._tag, "BotError");
+    }),
+  );
+});
+
+// Hermes on an SSH host: a fake `ssh` runs the helper locally against a "remote" root that only
+// the remote side can see, so the bots listed prove the read went over ssh.
+const remoteHermes = Layer.effect(
+  HostProcess.Environment,
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bots-remote-hermes-" });
+    const remoteRoot = path.join(dir, "remote");
+    yield* fs.makeDirectory(path.join(remoteRoot, "profiles", "remote_bot"), { recursive: true });
+    yield* fs.writeFileString(path.join(remoteRoot, "profiles", "remote_bot", "SOUL.md"), "soul");
+    const bin = path.join(dir, "bin");
+    yield* fs.makeDirectory(bin);
+    yield* fs.writeFileString(
+      path.join(bin, "ssh"),
+      '#!/bin/sh\nHERMES_HOME="$FAKE_REMOTE_HERMES" exec python3 -\n',
+    );
+    yield* fs.chmod(path.join(bin, "ssh"), 0o755);
+    const hostEnvironment = yield* HostProcess.Environment;
+    return {
+      HERMES_HOME: path.join(dir, "local"),
+      FAKE_REMOTE_HERMES: remoteRoot,
+      PATH: `${bin}:${hostEnvironment.PATH ?? ""}`,
+    };
+  }),
+);
+
+const remoteLayer = BotService.layer.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(
+      SqlitePersistence.layerMemory,
+      remoteHermes,
+      ServerSettings.ServerSettingsService.layerTest({
+        providerInstances: {
+          [ProviderInstanceId.make("hermes")]: {
+            driver: ProviderDriverKind.make("hermes"),
+            config: { sshHost: "mini" },
+          },
+        },
+      }),
+    ),
+  ),
+  Layer.provideMerge(NodeServices.layer),
+);
+
+it.layer(remoteLayer)("BotService with Hermes on an SSH host", (it) => {
+  it.effect("lists the host's profiles and sessions", () =>
+    Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      assert.deepStrictEqual(
+        (yield* bots.list()).bots.map((bot) => bot.id),
+        ["default", "remote_bot"],
+      );
+      assert.deepStrictEqual(yield* bots.listSessions(BotId.make("remote_bot")), []);
     }),
   );
 });

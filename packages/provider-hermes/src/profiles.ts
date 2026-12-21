@@ -16,8 +16,8 @@ export const HERMES_DEFAULT_PROFILE = "default";
 const DEFAULT_PROFILE_TITLE = "Hermes";
 
 // Hermes 1.0.6 hermes_constants: PROFILE_ID_RE and _PROFILE_IDENTITY_MARKERS.
-const PROFILE_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const IDENTITY_MARKERS = [
+export const HERMES_PROFILE_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+export const HERMES_PROFILE_IDENTITY_MARKERS = [
   "config.yaml",
   ".env",
   "SOUL.md",
@@ -35,6 +35,25 @@ const decodeProfileYaml = Schema.decodeUnknownOption(
     ),
   }),
 );
+
+const profileYamlTitle = (text: string): string | undefined => {
+  let parsed: unknown;
+  try {
+    parsed = Yaml.parse(text);
+  } catch {
+    return undefined;
+  }
+  const title = Option.getOrUndefined(decodeProfileYaml(parsed))?.ui_meta?.["hermes-bots"]?.title;
+  return title?.trim() || undefined;
+};
+
+/** A profile titled by its profile.yaml `ui_meta.hermes-bots.title`, else by its name. */
+export const hermesProfileFromYaml = (name: string, profileYaml: string | null): HermesProfile => ({
+  name,
+  title:
+    (profileYaml === null ? undefined : profileYamlTitle(profileYaml)) ??
+    (name === HERMES_DEFAULT_PROFILE ? DEFAULT_PROFILE_TITLE : name),
+});
 
 /** Hermes' root: HERMES_HOME (or the root above a profile it names), else `~/.hermes`. */
 export const hermesRoot = Effect.fn("hermesRoot")(function* (
@@ -62,41 +81,26 @@ export const readHermesProfiles = Effect.fn("readHermesProfiles")(function* (roo
       Effect.orElseSucceed(() => false),
     );
   const exists = (target: string) => fs.exists(target).pipe(Effect.orElseSucceed(() => false));
-  const readTitle = (home: string) =>
+  const readProfile = (name: string, home: string) =>
     fs.readFileString(path.join(home, "profile.yaml")).pipe(
-      Effect.flatMap((text) =>
-        Effect.try({
-          try: () => Yaml.parse(text) as unknown,
-          catch: () => "invalid-yaml" as const,
-        }),
-      ),
-      Effect.map((parsed) => {
-        const meta = Option.getOrUndefined(decodeProfileYaml(parsed))?.ui_meta;
-        const title = meta?.["hermes-bots"]?.title?.trim();
-        return title ? title : undefined;
-      }),
-      Effect.orElseSucceed(() => undefined),
+      Effect.orElseSucceed(() => null),
+      Effect.map((profileYaml) => hermesProfileFromYaml(name, profileYaml)),
     );
 
   if (!(yield* isDirectory(root))) return [];
-  const profiles: Array<HermesProfile> = [
-    {
-      name: HERMES_DEFAULT_PROFILE,
-      title: (yield* readTitle(root)) ?? DEFAULT_PROFILE_TITLE,
-    },
-  ];
+  const profiles: Array<HermesProfile> = [yield* readProfile(HERMES_DEFAULT_PROFILE, root)];
   const profilesDir = path.join(root, "profiles");
   const names = yield* fs.readDirectory(profilesDir).pipe(Effect.orElseSucceed(() => []));
   for (const name of names.toSorted()) {
-    if (name === HERMES_DEFAULT_PROFILE || !PROFILE_NAME.test(name)) continue;
+    if (name === HERMES_DEFAULT_PROFILE || !HERMES_PROFILE_NAME.test(name)) continue;
     const home = path.join(profilesDir, name);
     if (!(yield* isDirectory(home))) continue;
     if (yield* exists(path.join(profilesDir, ".deleted", name))) continue;
-    const markers = yield* Effect.forEach(IDENTITY_MARKERS, (marker) =>
+    const markers = yield* Effect.forEach(HERMES_PROFILE_IDENTITY_MARKERS, (marker) =>
       exists(path.join(home, marker)),
     );
     if (!markers.includes(true)) continue;
-    profiles.push({ name, title: (yield* readTitle(home)) ?? name });
+    profiles.push(yield* readProfile(name, home));
   }
   return profiles;
 });

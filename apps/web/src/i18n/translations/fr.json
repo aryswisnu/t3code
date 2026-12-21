@@ -18752,6 +18752,8 @@
   "55c5e772a15a272b": "Chemin du binaire OpenCode.",
   "1ec0f61ca6909a58": "Leave blank to let THOR Agent spawn the server when needed.",
   "85ed7d87f9d82e97": "Stocké séparément sur l’hôte.",
+  "e28385eba8625584": "Exécuter sur l’hôte SSH",
+  "65d5725f1c13a862": "Laissez vide pour exécuter Hermes sur ce Mac.",
   "05100e67460b0231": "Chemin du binaire de l’agent de code Pi.",
   "0cd1d572e8d4d0de": "Arguments CLI supplémentaires passés à pi --mode rpc au démarrage de la session.",
   "5de5b5e2925cbf52": "Limité à un dépôt, un projet ou un espace de travail. Créez-le dans les paramètres Bitbucket de cet élément.",

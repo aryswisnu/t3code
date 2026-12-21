@@ -28,7 +28,7 @@ describe("checkHermesProviderStatus", () => {
     Effect.gen(function* () {
       const { dir, binary, environment } = yield* setUp;
       const provider = yield* checkHermesProviderStatus(
-        { enabled: true, binaryPath: binary },
+        { enabled: true, binaryPath: binary, sshHost: "" },
         environment,
         dir,
       );
@@ -49,7 +49,7 @@ describe("checkHermesProviderStatus", () => {
     Effect.gen(function* () {
       const { dir, environment } = yield* setUp;
       const provider = yield* checkHermesProviderStatus(
-        { enabled: true, binaryPath: `${dir}/missing-hermes` },
+        { enabled: true, binaryPath: `${dir}/missing-hermes`, sshHost: "" },
         environment,
         dir,
       );

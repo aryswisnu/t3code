@@ -101,7 +101,10 @@ export const HermesDriver: ProviderDriver<HermesSettings, HermesDriverEnv> = {
     const effectiveConfig = {
       ...config,
       enabled,
-      binaryPath: expandHomePath(config.binaryPath, homeDirectory),
+      // A remote binary path is the SSH host's; its `~` expands there.
+      binaryPath: config.sshHost
+        ? config.binaryPath
+        : expandHomePath(config.binaryPath, homeDirectory),
     } satisfies HermesSettings;
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
     const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<HermesSettings>>({

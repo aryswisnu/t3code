@@ -21,7 +21,13 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { ChildProcess } from "effect/process";
 
-import { HERMES_DEFAULT_PROFILE, hermesRoot, readHermesProfiles } from "../profiles.ts";
+import {
+  HERMES_DEFAULT_PROFILE,
+  type HermesProfile,
+  hermesRoot,
+  readHermesProfiles,
+} from "../profiles.ts";
+import { hermesRemoteCommand, hermesSshArgs, readRemoteHermesProfiles } from "../remote.ts";
 import type { HermesSettings } from "../settings.ts";
 
 const HERMES_DRIVER_KIND = ProviderDriverKind.make("hermes");
@@ -34,19 +40,14 @@ const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({ optionDe
 const VERSION_PROBE_TIMEOUT_MS = 20_000;
 
 /** Each Hermes profile is a model; `default` is the provider default. */
-const hermesProfileModels = Effect.fn("HermesProvider.hermesProfileModels")(function* (
-  environment: NodeJS.ProcessEnv,
-  homeDirectory: string,
-) {
-  const profiles = yield* readHermesProfiles(yield* hermesRoot(environment, homeDirectory));
-  return profiles.map((profile): ServerProviderModel => ({
+const hermesProfileModels = (profiles: ReadonlyArray<HermesProfile>) =>
+  profiles.map((profile): ServerProviderModel => ({
     slug: profile.name,
     name: profile.title,
     isCustom: false,
     ...(profile.name === HERMES_DEFAULT_PROFILE ? { isDefault: true } : {}),
     capabilities: EMPTY_CAPABILITIES,
   }));
-});
 
 const snapshot = (
   settings: HermesSettings,
@@ -77,7 +78,10 @@ export const buildInitialHermesProviderSnapshot = Effect.fn(
   });
 });
 
-/** Ready when `hermes acp --version` runs; its models are the profiles on disk. */
+/**
+ * Ready when `hermes acp --version` runs, on the SSH host when one is set; its models are the
+ * profiles on that machine's disk.
+ */
 export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(function* (
   settings: HermesSettings,
   environment: NodeJS.ProcessEnv,
@@ -94,9 +98,13 @@ export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(
     });
   }
   const probeEnvironment = providerProbeEnvironment(environment);
-  const command = settings.binaryPath || "hermes";
+  const sshHost = settings.sshHost;
+  const command = sshHost ? "ssh" : settings.binaryPath || "hermes";
+  const args = sshHost
+    ? hermesSshArgs(sshHost, hermesRemoteCommand(settings.binaryPath, ["acp", "--version"]))
+    : ["acp", "--version"];
   const versionResult = yield* Effect.gen(function* () {
-    const spawnCommand = yield* resolveSpawnCommand(command, ["acp", "--version"], {
+    const spawnCommand = yield* resolveSpawnCommand(command, args, {
       env: probeEnvironment,
     });
     return yield* spawnAndCollect(
@@ -120,7 +128,9 @@ export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(
       status: "error",
       auth: { status: "unknown" },
       message: missing
-        ? "Hermes CLI (`hermes`) is not installed or not on PATH."
+        ? sshHost
+          ? "`ssh` is not installed or not on PATH."
+          : "Hermes CLI (`hermes`) is not installed or not on PATH."
         : "Failed to run `hermes acp --version`.",
     });
   }
@@ -131,7 +141,27 @@ export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(
       version: null,
       status: "error",
       auth: { status: "unknown" },
-      message: "Hermes CLI is installed but failed to run.",
+      // ssh exits 255 when it cannot connect or authenticate.
+      message:
+        sshHost && output.code === 255
+          ? `Could not reach ${sshHost} over SSH.`
+          : "Hermes CLI is installed but failed to run.",
+    });
+  }
+  const profiles = sshHost
+    ? yield* readRemoteHermesProfiles({
+        host: sshHost,
+        binaryPath: settings.binaryPath,
+        environment: probeEnvironment,
+      }).pipe(Effect.result)
+    : Result.succeed(yield* readHermesProfiles(yield* hermesRoot(environment, homeDirectory)));
+  if (Result.isFailure(profiles)) {
+    return snapshot(settings, checkedAt, {
+      installed: true,
+      version: parseCliVersionResult(output),
+      status: "error",
+      auth: { status: "unknown" },
+      message: `Could not list the Hermes profiles on ${sshHost}.`,
     });
   }
   return snapshot(
@@ -143,6 +173,6 @@ export const checkHermesProviderStatus = Effect.fn("checkHermesProviderStatus")(
       status: "ready",
       auth: { status: "unknown" },
     },
-    yield* hermesProfileModels(environment, homeDirectory),
+    hermesProfileModels(profiles.success),
   );
 });

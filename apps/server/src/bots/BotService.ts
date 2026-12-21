@@ -6,29 +6,50 @@ import {
   BotSlug,
   type BotListResult,
   type BotSession,
+  ProviderDriverKind,
   ThreadId,
 } from "@t3tools/contracts";
-import { hermesRoot, readHermesProfiles } from "@t3tools/provider-hermes/profiles";
+import {
+  type HermesProfile,
+  hermesRoot,
+  readHermesProfiles,
+} from "@t3tools/provider-hermes/profiles";
+import {
+  type HermesRemote,
+  readRemoteHermesProfiles,
+  readRemoteHermesSessions,
+} from "@t3tools/provider-hermes/remote";
 import {
   type HermesSession,
   hermesProfileHome,
   readHermesSessions,
 } from "@t3tools/provider-hermes/sessions";
+import { HermesSettings } from "@t3tools/provider-hermes/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as SqlClient from "effect/sql/SqlClient";
+
+import * as ServerSettings from "../serverSettings.ts";
 
 /** Bots are Hermes profiles: one color, their title's first letter as the avatar. */
 export const BOT_COLOR = "#6d28d9";
 
 const isBotSlug = Schema.is(BotSlug);
+const decodeHermesSettings = Schema.decodeUnknownOption(HermesSettings);
+const HERMES_DRIVER = ProviderDriverKind.make("hermes");
+// Mentions and session lists look the bots up often; each remote read is an ssh round trip.
+const REMOTE_PROFILES_TTL_MS = 15_000;
 
 /** A profile name as an `@slug`: Hermes allows `_` and 64 characters, mentions do not. */
 const profileSlug = (name: string) =>
@@ -45,7 +66,7 @@ export interface BoundHermesSession extends HermesSession {
 export class BotService extends Context.Service<
   BotService,
   {
-    /** The Hermes profiles, read from disk on every call. */
+    /** The Hermes profiles, read from disk on every call, or briefly cached from the SSH host. */
     readonly list: () => Effect.Effect<BotListResult, BotError>;
     readonly find: (id: BotId) => Effect.Effect<Bot | null, BotError>;
     readonly findBySlug: (slug: string) => Effect.Effect<Bot | null, BotError>;
@@ -66,6 +87,16 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const remoteProfilesCache = yield* Ref.make<
+    | {
+        readonly host: string;
+        readonly at: number;
+        readonly profiles: ReadonlyArray<HermesProfile>;
+      }
+    | undefined
+  >(undefined);
 
   const root = Effect.gen(function* () {
     const environment = yield* HostProcess.Environment;
@@ -73,12 +104,49 @@ const make = Effect.gen(function* () {
     return yield* hermesRoot(environment, homeDirectory);
   }).pipe(Effect.provideService(Path.Path, path));
 
-  const list = Effect.fn("BotService.list")(function* () {
-    const profiles = yield* root.pipe(
-      Effect.flatMap(readHermesProfiles),
-      Effect.provideService(FileSystem.FileSystem, fs),
-      Effect.provideService(Path.Path, path),
+  /** The Hermes provider's SSH host, or null when Hermes runs on this machine. */
+  const hermesRemote = Effect.gen(function* () {
+    const settings = yield* serverSettings.getSettings;
+    const instance = Object.values(settings.providerInstances).find(
+      (candidate) => candidate.driver === HERMES_DRIVER,
     );
+    const config = decodeHermesSettings(instance?.config ?? {});
+    if (Option.isNone(config) || !config.value.sshHost) return null;
+    return {
+      host: config.value.sshHost,
+      binaryPath: config.value.binaryPath,
+      environment: yield* HostProcess.Environment,
+    } satisfies HermesRemote;
+  }).pipe(Effect.mapError((cause) => botError("Could not read the Hermes settings.", cause)));
+
+  const readRemoteProfiles = Effect.fn("BotService.readRemoteProfiles")(function* (
+    remote: HermesRemote,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const cached = yield* Ref.get(remoteProfilesCache);
+    if (cached?.host === remote.host && now - cached.at < REMOTE_PROFILES_TTL_MS) {
+      return cached.profiles;
+    }
+    const profiles = yield* readRemoteHermesProfiles(remote).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.mapError((cause) =>
+        botError(`Could not list the Hermes profiles on ${remote.host}.`, cause),
+      ),
+    );
+    yield* Ref.set(remoteProfilesCache, { host: remote.host, at: now, profiles });
+    return profiles;
+  });
+
+  const list = Effect.fn("BotService.list")(function* () {
+    const remote = yield* hermesRemote;
+    const profiles =
+      remote === null
+        ? yield* root.pipe(
+            Effect.flatMap(readHermesProfiles),
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, path),
+          )
+        : yield* readRemoteProfiles(remote);
     const seen = new Set<string>();
     const bots: Array<Bot> = [];
     for (const profile of profiles) {
@@ -134,17 +202,22 @@ const make = Effect.gen(function* () {
   ) {
     const bot = yield* find(id);
     if (bot === null) return yield* botError(`No Hermes profile is named '${id}'.`);
-    const stateDb = path.join(
-      yield* root.pipe(
-        Effect.flatMap((hermes) => hermesProfileHome(hermes, bot.id)),
-        Effect.provideService(Path.Path, path),
-      ),
-      "state.db",
-    );
-    const sessions = yield* readHermesSessions(stateDb, options).pipe(
-      Effect.provideService(FileSystem.FileSystem, fs),
-      Effect.mapError((cause) => botError(`Could not read @${bot.slug}'s Hermes sessions.`, cause)),
-    );
+    const remote = yield* hermesRemote;
+    const readError = (cause: unknown) =>
+      botError(`Could not read @${bot.slug}'s Hermes sessions.`, cause);
+    const sessions =
+      remote === null
+        ? yield* root.pipe(
+            Effect.flatMap((hermes) => hermesProfileHome(hermes, bot.id)),
+            Effect.flatMap((home) => readHermesSessions(path.join(home, "state.db"), options)),
+            Effect.provideService(FileSystem.FileSystem, fs),
+            Effect.provideService(Path.Path, path),
+            Effect.mapError(readError),
+          )
+        : yield* readRemoteHermesSessions(remote, bot.id, options).pipe(
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Effect.mapError(readError),
+          );
     const bound = yield* boundThreads(sessions.flatMap((session) => session.lineageIds));
     return sessions.map((session): BoundHermesSession => ({
       ...session,
