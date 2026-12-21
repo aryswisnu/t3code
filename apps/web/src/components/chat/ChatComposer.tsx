@@ -1,4 +1,5 @@
 import { copySnapshot } from "./copySnapshot";
+import { useBots } from "~/state/bots";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
@@ -1182,6 +1183,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       activeThread?.runtime?.providerInstanceId ?? activeThreadModelSelection?.instanceId,
     botThread: activeThread?.lineage.botId !== undefined,
   });
+  const activeBotId = activeThread?.lineage.botId;
+  const activeBot =
+    useBots(activeBotId === undefined ? null : environmentId).find(
+      (candidate) => candidate.id === activeBotId,
+    ) ?? null;
   const noProviderAvailable =
     selectedProviderEntry === undefined && multipleModelSelections === null;
   const providerCatalogPending = noProviderAvailable && !providerCatalogKnown;
@@ -3185,6 +3191,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerControls = (
     <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
       <ComposerControlsBar
+        bot={activeBot}
         environmentId={environmentId}
         workspaceCwd={gitCwd}
         routeKind={typeof composerDraftTarget === "string" ? "draft" : routeKind}

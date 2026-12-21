@@ -474,7 +474,12 @@ export const ChatHeader = memo(function ChatHeader({
               render={<Badge variant="outline" size="sm" />}
               label={gt`A chat with the bot ${{ name: bot.name }}, which has its own role and memory.`}
             >
-              <BotAvatar avatar={bot.avatar} color={bot.color} className="size-3.5 text-4xs" />
+              <BotAvatar
+                avatar={bot.avatar}
+                color={bot.color}
+                imageUrl={bot.avatarUrl}
+                className="size-3.5 text-4xs"
+              />
               <T>
                 Bot <Var>@{bot.slug}</Var>
               </T>

@@ -370,6 +370,30 @@ describe("resolveComposerProviderSelection", () => {
     ).toBe("Sign in to Antigravity in provider settings before sending.");
   });
 
+  it("selects the Hermes profile only in a bot chat, never as another chat's fallback", () => {
+    const hermes = entry("hermes", "hermes", { hiddenFromModelPickers: true });
+    const codex = entry("codex");
+    const select = (botThread: boolean) =>
+      resolveComposerProviderSelection({
+        entries: [hermes, codex],
+        candidateInstanceIds: [hermes.instanceId],
+        lockedProvider: null,
+        lockedInstanceId: hermes.instanceId,
+        botThread,
+      });
+
+    expect(select(true).selectedProviderEntry?.instanceId).toBe(hermes.instanceId);
+    expect(select(false).selectedProviderEntry?.instanceId).toBe(codex.instanceId);
+    expect(
+      resolveComposerProviderSelection({
+        entries: [hermes, codex],
+        candidateInstanceIds: [],
+        lockedProvider: null,
+        lockedInstanceId: null,
+      }).selectedProviderEntry?.instanceId,
+    ).toBe(codex.instanceId);
+  });
+
   it("does not continue an existing Antigravity thread in another profile after deletion", () => {
     const missingInstanceId = ProviderInstanceId.make("google_work");
     const selection = resolveComposerProviderSelection({

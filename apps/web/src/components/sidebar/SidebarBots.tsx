@@ -189,7 +189,7 @@ export function SidebarBots({ environmentId }: { readonly environmentId: Environ
                     open && "rotate-90",
                   )}
                 />
-                <BotAvatar avatar={bot.avatar} color={bot.color} />
+                <BotAvatar avatar={bot.avatar} color={bot.color} imageUrl={bot.avatarUrl} />
                 <span className="min-w-0 truncate">{bot.name}</span>
                 <span className="ms-auto shrink-0 text-muted-foreground text-xs">@{bot.slug}</span>
               </SidebarMenuButton>

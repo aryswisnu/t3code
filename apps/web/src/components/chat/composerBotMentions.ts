@@ -3,7 +3,7 @@ import type { Bot } from "@t3tools/contracts";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
 
 type ComposerBotItem = Extract<ComposerCommandItem, { type: "bot" }>;
-type MentionableBot = Pick<Bot, "id" | "slug" | "name" | "avatar" | "color">;
+type MentionableBot = Pick<Bot, "id" | "slug" | "name" | "avatar" | "color" | "avatarUrl">;
 
 /** Bots whose slug or name starts with the `@` query, or contains it when nothing starts with it. */
 export function matchComposerBotItems(
@@ -24,6 +24,7 @@ export function matchComposerBotItems(
     slug: bot.slug,
     avatar: bot.avatar,
     color: bot.color,
+    ...(bot.avatarUrl === undefined ? {} : { avatarUrl: bot.avatarUrl }),
     label: `@${bot.slug}`,
     description: bot.name,
   }));

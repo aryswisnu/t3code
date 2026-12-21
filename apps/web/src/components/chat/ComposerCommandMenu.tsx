@@ -101,6 +101,7 @@ export type ComposerCommandItem =
       slug: string;
       avatar: string;
       color: string;
+      avatarUrl?: string;
       label: string;
       description: string;
     }
@@ -371,6 +372,7 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
         <BotAvatar
           avatar={props.item.avatar}
           color={props.item.color}
+          imageUrl={props.item.avatarUrl}
           className="size-4 text-2xs"
         />
       ) : null}

@@ -11,7 +11,9 @@ import {
   ComposerModelPicker,
   type RuntimeModeOption,
 } from "./ComposerFooterControls";
+import { ComposerBotModelLock } from "./ComposerBotModelLock";
 import {
+  type Bot,
   type EnvironmentId,
   type ModelSelection,
   type ProviderDriverKind,
@@ -88,6 +90,8 @@ export function ComposerControlsBar(props: {
   onModelPickerOpenChange: (open: boolean) => void;
   modelPickerIconClassName: string | undefined;
   getModelDisabledReason: ChatComposerProps["getModelDisabledReason"];
+  /** A bot chat's bot: the picker shows only it, and its profile cannot be switched. */
+  bot: Bot | null;
 }) {
   const {
     environmentId,
@@ -186,7 +190,9 @@ export function ComposerControlsBar(props: {
       ]
     : [];
   // Its own element, so typing (which rebuilds the controls around it) leaves it cached.
-  const composerModelPicker = (
+  const composerModelPicker = props.bot ? (
+    <ComposerBotModelLock bot={props.bot} size={controlSize} />
+  ) : (
     <ComposerModelPicker
       environmentId={environmentId}
       workspaceCwd={props.workspaceCwd}
