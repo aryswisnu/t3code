@@ -2,14 +2,11 @@ import { RegistryContext } from "@effect/atom-react";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import {
-  BotId,
-  BotSlug,
   DEFAULT_UNIFIED_SETTINGS,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
   ProviderDriverKind,
-  type Bot,
   type ServerProvider,
   type UnifiedSettings,
   ScheduledTaskId,
@@ -71,7 +68,6 @@ const state = vi.hoisted(() => ({
   providers: null as unknown as Atom.Writable<ReadonlyArray<ServerProvider>>,
   settings: null as unknown as UnifiedSettings,
   upsert: vi.fn(),
-  bots: [] as Bot[],
 }));
 const secondaryId = EnvironmentId.make("secondary");
 const permissions = new Map<string, Atom.Writable<boolean>>();
@@ -95,7 +91,6 @@ function setup() {
   state.providers = Atom.make<ReadonlyArray<ServerProvider>>([]);
   state.settings = DEFAULT_UNIFIED_SETTINGS;
   state.upsert.mockReset().mockReturnValue(Effect.succeed({ id: task.id }));
-  state.bots = [];
   permissions.clear();
   taskLists.clear();
   permissions.set(environmentId, Atom.make(true));
@@ -181,7 +176,7 @@ vi.mock(import("../../state/query"), async (original) => ({
     data:
       request === null || request === threadFamilyRead
         ? request
-        : { tasks: state.tasksLoaded ? state.tasks : [], bots: state.bots },
+        : { tasks: state.tasksLoaded ? state.tasks : [] },
     error: null,
     isPending: false,
     refresh: vi.fn(),
@@ -255,50 +250,6 @@ async function fillTitleAndPrompt() {
 }
 
 describe("ScheduledTasksSettings", () => {
-  it("runs a task as the chosen bot, and clears the bot when None is picked", async () => {
-    setupEffortTask();
-    state.bots = [
-      {
-        id: BotId.make("bot-reviewer"),
-        slug: BotSlug.make("reviewer"),
-        name: "Code Reviewer",
-        avatar: "🦉",
-        color: "#2563eb",
-        role: "You review pull requests.",
-        homeProjectId: null,
-        homeThreadId: null,
-        createdAt: "2026-12-19T00:00:00.000Z",
-        updatedAt: "2026-12-19T00:00:00.000Z",
-      },
-    ];
-    await using screen = await render(<ScheduledTasksSettings taskId={task.id} />);
-    const picker = page.getByRole("combobox", { name: "Run as bot" });
-    await expect.element(picker).toHaveTextContent("None");
-    await picker.click();
-    await page.getByRole("option", { name: /Code Reviewer/ }).click();
-    await page.getByRole("button", { name: "Save task" }).click();
-    await vi.waitFor(() =>
-      expect(state.upsert).toHaveBeenLastCalledWith(expect.anything(), {
-        environmentId,
-        input: expect.objectContaining({ botId: "bot-reviewer" }),
-      }),
-    );
-
-    state.tasks = [{ ...task, botId: BotId.make("bot-reviewer") }];
-    await screen.rerender(<ScheduledTasksSettings />);
-    await screen.rerender(<ScheduledTasksSettings taskId={task.id} />);
-    await expect.element(picker).toHaveTextContent("Code Reviewer");
-    await picker.click();
-    await page.getByRole("option", { name: "None" }).click();
-    await page.getByRole("button", { name: "Save task" }).click();
-    await vi.waitFor(() =>
-      expect(state.upsert).toHaveBeenLastCalledWith(expect.anything(), {
-        environmentId,
-        input: expect.objectContaining({ botId: null }),
-      }),
-    );
-  });
-
   it("only deletes a scheduled task after confirmation, including after cancelling", async () => {
     setup();
     await using screen = await render(

@@ -1041,16 +1041,12 @@ it("nothing in the timeline reads through the context row and the strip below th
 });
 
 const REVIEWER: Bot = {
-  id: BotId.make("bot-reviewer"),
+  id: BotId.make("reviewer"),
   slug: BotSlug.make("reviewer"),
   name: "Code Reviewer",
-  avatar: "🦉",
-  color: "#2563eb",
-  role: "You review pull requests.",
-  homeProjectId: null,
+  avatar: "C",
+  color: "#6d28d9",
   homeThreadId: ThreadId.make("thread-bot-home"),
-  createdAt: "2026-12-19T00:00:00.000Z",
-  updatedAt: "2026-12-19T00:00:00.000Z",
 };
 
 // Every composer reads the bot list, so an earlier test leaves it cached and unanswered.
@@ -1105,7 +1101,7 @@ it("@ offers bots, and a message that starts with a bot's mention goes to the se
   await expect.element(editor).toHaveTextContent("");
 });
 
-it("a bot's home chat is in the thread list, and the Bots view opens it", async () => {
+it("a bot's home chat is in the thread list, and the Bots view opens it on the server's terms", async () => {
   const thread = threadWithHistory("thread-plain", 1);
   const home = {
     ...threadWithHistory("thread-bot-home", 1),
@@ -1140,18 +1136,38 @@ it("a bot's home chat is in the thread list, and the Bots view opens it", async 
   await page.getByRole("button", { name: "Bots", exact: true }).click();
   const bot = page.getByRole("button", { name: /Code Reviewer/ });
   await expect.element(bot).toBeVisible();
-  await expect.element(page.getByRole("link", { name: "Manage bots" })).toBeVisible();
+  // Bots are Hermes profiles, made and edited in Hermes, so T3 offers no bot settings.
+  await expect.element(page.getByRole("link", { name: "Manage bots" })).not.toBeInTheDocument();
   await bot.click();
   await vi.waitFor(() =>
     expect(router.history.location.pathname).toBe(`/${ENVIRONMENT_ID}/${home.id}`),
   );
-  expect(opened).toEqual([
-    {
-      id: REVIEWER.id,
-      commandId: expect.any(String),
-      modelSelection: expect.objectContaining({ instanceId: "codex" }),
-    },
-  ]);
+  // The server picks the home chat's Hermes profile, so the client sends no model.
+  expect(opened).toEqual([{ id: REVIEWER.id, commandId: expect.any(String) }]);
   await expect.element(page.getByText("Answer 0 for thread-bot-home.")).toBeVisible();
   await expect.element(page.getByText(/Bot @reviewer/)).toBeVisible();
+});
+
+it("the Bots view says bots come from Hermes profiles when there are none", async () => {
+  const thread = threadWithHistory("thread-no-bots", 1);
+  using _environment = installFakeEnvironment([thread]);
+  await page.viewport(1400, 900);
+  using _bots = answerBots([]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText("Answer 0 for thread-no-bots.")).toBeVisible();
+  await page.getByRole("button", { name: "Bots", exact: true }).click();
+  await expect
+    .element(page.getByText(/Bots are your Hermes profiles: run hermes profile create/))
+    .toBeVisible();
 });
