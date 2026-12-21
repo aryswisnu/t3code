@@ -5,8 +5,10 @@ import * as Stream from "effect/Stream";
 import { ChildProcess } from "effect/process";
 
 import {
+  HERMES_AVATAR_TYPES,
   HERMES_PROFILE_IDENTITY_MARKERS,
   HERMES_PROFILE_NAME,
+  hermesAvatar,
   hermesProfileFromYaml,
 } from "./profiles.ts";
 import { foldHermesSessions, HERMES_SESSION_CWD_SQL, HERMES_STATE_QUERIES } from "./sessions.ts";
@@ -64,7 +66,7 @@ export const hermesSshArgs = (host: string, remoteCommand: string): ReadonlyArra
 // Runs on the remote with its system python3: the same reads as profiles.ts and sessions.ts,
 // with the state.db opened read-only. profile.yaml goes back as text: python3 has no YAML module.
 const REMOTE_HELPER_PY = `
-import json, os, re, sqlite3, sys, urllib.parse
+import base64, json, os, re, sqlite3, sys, urllib.parse
 
 def hermes_root():
     configured = os.environ.get("HERMES_HOME", "").strip()
@@ -81,11 +83,30 @@ def read_text(path):
     except (OSError, UnicodeDecodeError):
         return None
 
+def profile_home(profile):
+    root = hermes_root()
+    return root if profile == "default" else os.path.join(root, "profiles", profile)
+
+def avatar_file(home, extensions):
+    for extension in extensions:
+        path = os.path.join(home, "assets", "avatar." + extension)
+        if os.path.isfile(path):
+            return extension, path
+    return None, None
+
+def profile_entry(name, home, request):
+    extension, path = avatar_file(home, request["avatarExtensions"])
+    avatar = None
+    if path is not None:
+        info = os.stat(path)
+        avatar = {"extension": extension, "modifiedAtMs": info.st_mtime_ns // 1000000, "size": info.st_size}
+    return {"name": name, "profileYaml": read_text(os.path.join(home, "profile.yaml")), "avatar": avatar}
+
 def profiles(request):
     root = hermes_root()
     if not os.path.isdir(root):
         return []
-    found = [{"name": "default", "profileYaml": read_text(os.path.join(root, "profile.yaml"))}]
+    found = [profile_entry("default", root, request)]
     profiles_dir = os.path.join(root, "profiles")
     try:
         names = sorted(os.listdir(profiles_dir))
@@ -101,13 +122,18 @@ def profiles(request):
             or not any(os.path.exists(os.path.join(home, marker)) for marker in request["markers"])
         ):
             continue
-        found.append({"name": name, "profileYaml": read_text(os.path.join(home, "profile.yaml"))})
+        found.append(profile_entry(name, home, request))
     return found
 
+def avatar(request):
+    _, path = avatar_file(profile_home(request["profile"]), [request["extension"]])
+    if path is None:
+        return None
+    with open(path, "rb") as file:
+        return base64.b64encode(file.read()).decode("ascii")
+
 def connect(profile):
-    root = hermes_root()
-    home = root if profile == "default" else os.path.join(root, "profiles", profile)
-    state_db = os.path.join(home, "state.db")
+    state_db = os.path.join(profile_home(profile), "state.db")
     if not os.path.exists(state_db):
         return None
     db = sqlite3.connect("file:" + urllib.parse.quote(state_db) + "?mode=ro", uri=True)
@@ -140,7 +166,8 @@ def workspace(request):
     return {"cwd": cwd if cwd and os.path.isdir(cwd) else None}
 
 def main(request):
-    result = {"profiles": profiles, "sessions": sessions, "workspace": workspace}[request["op"]](request)
+    ops = {"profiles": profiles, "sessions": sessions, "workspace": workspace, "avatar": avatar}
+    result = ops[request["op"]](request)
     json.dump({"home": os.path.expanduser("~"), "result": result}, sys.stdout)
 `;
 
@@ -193,7 +220,19 @@ const decodeWith =
 
 const decodeProfilesOutput = Schema.decodeEffect(
   helperOutput(
-    Schema.Array(Schema.Struct({ name: Schema.String, profileYaml: Schema.NullOr(Schema.String) })),
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        profileYaml: Schema.NullOr(Schema.String),
+        avatar: Schema.NullOr(
+          Schema.Struct({
+            extension: Schema.String,
+            modifiedAtMs: Schema.Number,
+            size: Schema.Number,
+          }),
+        ),
+      }),
+    ),
   ),
 );
 
@@ -205,8 +244,33 @@ export const readRemoteHermesProfiles = Effect.fn("readRemoteHermesProfiles")(fu
     op: "profiles",
     profileName: HERMES_PROFILE_NAME.source,
     markers: HERMES_PROFILE_IDENTITY_MARKERS,
+    avatarExtensions: HERMES_AVATAR_TYPES.map(([extension]) => extension),
   }).pipe(Effect.flatMap(decodeWith(remote, decodeProfilesOutput)));
-  return result.map((profile) => hermesProfileFromYaml(profile.name, profile.profileYaml));
+  return result.map((profile) =>
+    hermesProfileFromYaml(
+      profile.name,
+      profile.profileYaml,
+      profile.avatar === null
+        ? null
+        : hermesAvatar(profile.avatar.extension, profile.avatar.modifiedAtMs, profile.avatar.size),
+    ),
+  );
+});
+
+const decodeAvatarOutput = Schema.decodeEffect(helperOutput(Schema.NullOr(Schema.String)));
+
+/** The bytes of a profile's avatar file on the remote, or null when it is gone. */
+export const readRemoteHermesAvatar = Effect.fn("readRemoteHermesAvatar")(function* (
+  remote: HermesRemote,
+  profile: string,
+  fileName: string,
+) {
+  const { result } = yield* runHelper(remote, {
+    op: "avatar",
+    profile,
+    extension: fileName.slice(fileName.lastIndexOf(".") + 1),
+  }).pipe(Effect.flatMap(decodeWith(remote, decodeAvatarOutput)));
+  return result === null ? null : new Uint8Array(Buffer.from(result, "base64"));
 });
 
 const decodeSessionsOutput = Schema.decodeEffect(

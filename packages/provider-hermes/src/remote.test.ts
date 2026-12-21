@@ -10,6 +10,7 @@ import * as NodeSqlite from "node:sqlite";
 
 import { readHermesProfiles } from "./profiles.ts";
 import {
+  readRemoteHermesAvatar,
   readRemoteHermesProfiles,
   readRemoteHermesSessions,
   readRemoteHermesWorkspace,
@@ -62,6 +63,8 @@ cat > /dev/null
 echo '"eof"'
 `;
 
+const AVATAR_BYTES = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 255, 10, 13]);
+
 const makeStateDb = (file: string, workspace: string) =>
   Effect.sync(() => {
     const db = new NodeSqlite.DatabaseSync(file);
@@ -113,6 +116,11 @@ const setUp = Effect.gen(function* () {
     "ui_meta:\n  hermes-bots:\n    title: CTO Assistant\n",
   );
   yield* makeStateDb(path.join(root, "profiles", "cto-assistant", "state.db"), workspace);
+  yield* fs.makeDirectory(path.join(root, "profiles", "cto-assistant", "assets"));
+  yield* fs.writeFile(
+    path.join(root, "profiles", "cto-assistant", "assets", "avatar.webp"),
+    AVATAR_BYTES,
+  );
   const bin = path.join(dir, "bin");
   yield* fs.makeDirectory(bin);
   yield* fs.writeFileString(path.join(bin, "ssh"), FAKE_SSH);
@@ -151,14 +159,32 @@ describe("remote Hermes over ssh", () => {
     Effect.gen(function* () {
       const { root, remote, sshCalls } = yield* setUp;
       const profiles = yield* readRemoteHermesProfiles(remote);
-      assert.deepStrictEqual(profiles, [
-        { name: "default", title: "Hermes" },
-        { name: "cto-assistant", title: "CTO Assistant" },
-      ]);
+      assert.deepStrictEqual(
+        profiles.map(({ name, title, avatar }) => [name, title, avatar?.fileName ?? null]),
+        [
+          ["default", "Hermes", null],
+          ["cto-assistant", "CTO Assistant", "avatar.webp"],
+        ],
+      );
       assert.deepStrictEqual(profiles, yield* readHermesProfiles(root));
       assert.deepStrictEqual(yield* sshCalls, [
         ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "--", "mini", "exec python3 -"],
       ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("reads an avatar's exact bytes, and null once it is gone", () =>
+    Effect.gen(function* () {
+      const { root, remote } = yield* setUp;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      assert.deepStrictEqual(
+        yield* readRemoteHermesAvatar(remote, "cto-assistant", "avatar.webp"),
+        AVATAR_BYTES,
+      );
+      assert.isNull(yield* readRemoteHermesAvatar(remote, "default", "avatar.png"));
+      yield* fs.remove(path.join(root, "profiles", "cto-assistant", "assets", "avatar.webp"));
+      assert.isNull(yield* readRemoteHermesAvatar(remote, "cto-assistant", "avatar.webp"));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

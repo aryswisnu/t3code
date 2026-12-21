@@ -29,12 +29,31 @@ describe("readHermesProfiles", () => {
       yield* write("profiles/.deleted/gone", "deleted\n");
       yield* write("profiles/Upper/config.yaml", "model: x\n");
       yield* write("profiles/broken/profile.yaml", ": not yaml : [\n");
+      // Hermes looks for avatar.png, then .jpg, then .webp; a folder by that name is no avatar.
+      yield* write("assets/avatar.png", "png!");
+      yield* write("profiles/plain_bot/assets/avatar.webp", "webp");
+      yield* write("profiles/plain_bot/assets/avatar.jpg", "jpeg!!");
+      yield* fs.makeDirectory(path.join(root, "profiles", "broken", "assets", "avatar.png"), {
+        recursive: true,
+      });
+      // Seconds since the epoch.
+      const at = 1_798_761_600;
+      yield* fs.utimes(path.join(root, "assets", "avatar.png"), at, at);
+      yield* fs.utimes(path.join(root, "profiles", "plain_bot", "assets", "avatar.jpg"), at, at);
 
       assert.deepStrictEqual(yield* readHermesProfiles(root), [
-        { name: "default", title: "Hermes" },
-        { name: "broken", title: "broken" },
-        { name: "cto-assistant", title: "CTO Assistant" },
-        { name: "plain_bot", title: "plain_bot" },
+        {
+          name: "default",
+          title: "Hermes",
+          avatar: { fileName: "avatar.png", mimeType: "image/png", version: "1798761600000-4" },
+        },
+        { name: "broken", title: "broken", avatar: null },
+        { name: "cto-assistant", title: "CTO Assistant", avatar: null },
+        {
+          name: "plain_bot",
+          title: "plain_bot",
+          avatar: { fileName: "avatar.jpg", mimeType: "image/jpeg", version: "1798761600000-6" },
+        },
       ]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

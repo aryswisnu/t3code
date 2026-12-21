@@ -10,7 +10,34 @@ import * as Yaml from "yaml";
 export interface HermesProfile {
   readonly name: string;
   readonly title: string;
+  readonly avatar: HermesAvatar | null;
 }
+
+/** A profile's `assets/avatar.<ext>`; `version` changes whenever the file does. */
+export interface HermesAvatar {
+  readonly fileName: string;
+  readonly mimeType: string;
+  readonly version: string;
+}
+
+// Hermes tui_gateway methods_profiles _ASSET_EXTS, in its lookup order.
+export const HERMES_AVATAR_TYPES: ReadonlyArray<readonly [extension: string, mimeType: string]> = [
+  ["png", "image/png"],
+  ["jpg", "image/jpeg"],
+  ["webp", "image/webp"],
+];
+
+/** The avatar for the first `assets/avatar.<ext>` that is a file, as Hermes picks it. */
+export const hermesAvatar = (
+  extension: string,
+  modifiedAtMs: number,
+  size: number,
+): HermesAvatar | null => {
+  const mimeType = HERMES_AVATAR_TYPES.find(([candidate]) => candidate === extension)?.[1];
+  return mimeType === undefined
+    ? null
+    : { fileName: `avatar.${extension}`, mimeType, version: `${Math.trunc(modifiedAtMs)}-${size}` };
+};
 
 export const HERMES_DEFAULT_PROFILE = "default";
 const DEFAULT_PROFILE_TITLE = "Hermes";
@@ -48,11 +75,34 @@ const profileYamlTitle = (text: string): string | undefined => {
 };
 
 /** A profile titled by its profile.yaml `ui_meta.hermes-bots.title`, else by its name. */
-export const hermesProfileFromYaml = (name: string, profileYaml: string | null): HermesProfile => ({
+export const hermesProfileFromYaml = (
+  name: string,
+  profileYaml: string | null,
+  avatar: HermesAvatar | null,
+): HermesProfile => ({
   name,
   title:
     (profileYaml === null ? undefined : profileYamlTitle(profileYaml)) ??
     (name === HERMES_DEFAULT_PROFILE ? DEFAULT_PROFILE_TITLE : name),
+  avatar,
+});
+
+/** The profile's avatar file on this machine, or null. */
+export const readHermesAvatar = Effect.fn("readHermesAvatar")(function* (home: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  for (const [extension] of HERMES_AVATAR_TYPES) {
+    const info = yield* fs
+      .stat(path.join(home, "assets", `avatar.${extension}`))
+      .pipe(Effect.orElseSucceed(() => null));
+    if (info?.type !== "File") continue;
+    return hermesAvatar(
+      extension,
+      Option.match(info.mtime, { onNone: () => 0, onSome: (date) => date.getTime() }),
+      Number(info.size),
+    );
+  }
+  return null;
 });
 
 /** Hermes' root: HERMES_HOME (or the root above a profile it names), else `~/.hermes`. */
@@ -82,9 +132,11 @@ export const readHermesProfiles = Effect.fn("readHermesProfiles")(function* (roo
     );
   const exists = (target: string) => fs.exists(target).pipe(Effect.orElseSucceed(() => false));
   const readProfile = (name: string, home: string) =>
-    fs.readFileString(path.join(home, "profile.yaml")).pipe(
-      Effect.orElseSucceed(() => null),
-      Effect.map((profileYaml) => hermesProfileFromYaml(name, profileYaml)),
+    Effect.all([
+      fs.readFileString(path.join(home, "profile.yaml")).pipe(Effect.orElseSucceed(() => null)),
+      readHermesAvatar(home),
+    ]).pipe(
+      Effect.map(([profileYaml, avatar]) => hermesProfileFromYaml(name, profileYaml, avatar)),
     );
 
   if (!(yield* isDirectory(root))) return [];
