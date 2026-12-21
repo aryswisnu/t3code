@@ -9817,6 +9817,7 @@
   "366e6c777b0ab795": ["Mostrar detalles: ", ["title"]],
   "270f946b0b1a240b": "Mostrar detalles del aviso",
   "6088a58ddd9117da": "Descartar advertencia",
+  "6c37629d49509a8c": ["Modelo: ", ["name"], ". Un chat de bot siempre se ejecuta como su bot."],
   "8af18b4dc099e213": ["Lenguaje del código: ", ["language"]],
   "62e73a0258ffec13": "Buscar lenguajes",
   "71d8b593668d2106": "No hay lenguajes que coincidan.",

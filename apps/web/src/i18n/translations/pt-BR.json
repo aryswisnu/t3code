@@ -9861,6 +9861,11 @@
   "366e6c777b0ab795": ["Mostrar detalhes: ", ["title"]],
   "270f946b0b1a240b": "Mostrar detalhes do aviso",
   "6088a58ddd9117da": "Dispensar aviso",
+  "6c37629d49509a8c": [
+    "Modelo: ",
+    ["name"],
+    ". Um chat de bot sempre é executado como o próprio bot."
+  ],
   "8af18b4dc099e213": ["Linguagem do código: ", ["language"]],
   "62e73a0258ffec13": "Pesquisar linguagens",
   "71d8b593668d2106": "Nenhuma linguagem correspondente.",

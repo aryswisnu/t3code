@@ -9683,6 +9683,7 @@
   "366e6c777b0ab795": ["Show details: ", ["title"]],
   "270f946b0b1a240b": "Show notice details",
   "6088a58ddd9117da": "Dismiss warning",
+  "6c37629d49509a8c": ["Model: ", ["name"], ". A bot chat always runs as its bot."],
   "8af18b4dc099e213": ["Code language: ", ["language"]],
   "62e73a0258ffec13": "Search languages",
   "71d8b593668d2106": "No matching languages.",

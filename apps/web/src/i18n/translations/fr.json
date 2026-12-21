@@ -9887,6 +9887,11 @@
   "366e6c777b0ab795": ["Afficher les détails : ", ["title"]],
   "270f946b0b1a240b": "Afficher les détails de l’avis",
   "6088a58ddd9117da": "Ignorer l’avertissement",
+  "6c37629d49509a8c": [
+    "Modèle : ",
+    ["name"],
+    ". Une discussion de bot s’exécute toujours en tant que son bot."
+  ],
   "8af18b4dc099e213": ["Langage du code : ", ["language"]],
   "62e73a0258ffec13": "Rechercher un langage",
   "71d8b593668d2106": "Aucun langage correspondant.",
