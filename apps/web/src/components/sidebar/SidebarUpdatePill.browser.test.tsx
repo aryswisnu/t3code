@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { APP_VERSION } from "~/branding";
 import { render, stubGlobal } from "../../../test/render";
+import { SidebarProvider } from "../ui/sidebar";
+import { SidebarUtilityMenu } from "./SidebarChrome";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
 import type { UpdateEverythingRow } from "./updateEverything.logic";
 
@@ -155,5 +158,51 @@ describe("SidebarUpdatePill update everything", () => {
 
     await expect.element(page.getByRole("button", { name: "Cancel" })).toBeVisible();
     expect(checkForUpdate).not.toHaveBeenCalled();
+  });
+});
+
+const renderUtilityMenu = (path: string) =>
+  render(
+    <SidebarProvider className="w-64">
+      <SidebarUtilityMenu />
+    </SidebarProvider>,
+    { router: path },
+  );
+
+const box = (element: Element) => element.getBoundingClientRect();
+
+describe("SidebarUtilityMenu app version", () => {
+  it("sits at the row's right edge when there is no update", async () => {
+    setup(null, { isElectron: false });
+    await using screen = await renderUtilityMenu("/");
+    await expect.element(page.getByText(APP_VERSION, { exact: true })).toBeVisible();
+    const version = screen.container.querySelector("[data-app-version]")!;
+    expect(Math.round(box(version).right)).toBe(Math.round(box(version.parentElement!).right));
+  });
+
+  it("keeps the update button right after it, at the row's right edge", async () => {
+    setup(null, { hasUpdates: true });
+    await using screen = await renderUtilityMenu("/");
+    const update = page.getByRole("button", { name: "Update everything" });
+    await expect.element(update).toBeVisible();
+    const version = screen.container.querySelector("[data-app-version]")!;
+    const updateItem = update.element().closest("li")!;
+    const row = version.parentElement!;
+    expect(version.nextElementSibling).toBe(updateItem);
+    // Only the menu's own gap between them: the free space is not split by two auto margins.
+    const gap = Number.parseFloat(getComputedStyle(row).columnGap);
+    expect(Math.round(box(updateItem).left - box(version).right)).toBe(Math.round(gap));
+    expect(Math.round(box(updateItem).right)).toBe(Math.round(box(row).right));
+  });
+
+  it("shows beside Back on a utility page", async () => {
+    setup(null, { isElectron: false });
+    await using screen = await renderUtilityMenu("/pull-requests");
+    const back = page.getByRole("button", { name: "Back" });
+    await expect.element(back).toBeVisible();
+    const version = screen.container.querySelector("[data-app-version]")!;
+    expect(version.textContent).toBe(APP_VERSION);
+    expect(Math.round(box(version).right)).toBe(Math.round(box(version.parentElement!).right));
+    expect(box(back.element()).right).toBeLessThanOrEqual(box(version).left);
   });
 });
