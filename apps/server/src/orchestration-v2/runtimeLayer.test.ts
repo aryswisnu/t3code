@@ -3,6 +3,7 @@ import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BotService from "../bots/BotService.ts";
+import * as BotSessionSync from "../bots/BotSessionSync.ts";
 import * as BotThreads from "../bots/BotThreads.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
@@ -5708,7 +5709,7 @@ const layerBotThreadsTest = (status: ServerProvider["status"], stale = false) =>
     Layer.provideMerge(
       Layer.mergeAll(
         layerThreadLaunchBase,
-        BotService.layer,
+        BotSessionSync.layer.pipe(Layer.provideMerge(BotService.layer)),
         AgentSessionImporter.layer.pipe(
           Layer.provide(AgentSessionScanner.layer),
           Layer.provide(Layer.mergeAll(ProviderSessionRuntime.layer, ProjectStore.layer)),
@@ -5799,10 +5800,15 @@ it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))("Hermes profile bots", (
           );
           CREATE TABLE messages (
             id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL,
-            content TEXT, timestamp REAL NOT NULL
+            content TEXT, timestamp REAL NOT NULL, reasoning TEXT, reasoning_content TEXT,
+            active INTEGER NOT NULL DEFAULT 1, compacted INTEGER NOT NULL DEFAULT 0,
+            _compressed_summary INTEGER NOT NULL DEFAULT 0, display_identity BLOB, message_uid TEXT
           );
           INSERT INTO sessions (id, source, started_at, message_count, title)
             VALUES ('20261220_101010_trip', 'telegram', 1798000000, 2, 'Trip plan');
+          INSERT INTO messages (session_id, role, content, timestamp) VALUES
+            ('20261220_101010_trip', 'user', 'Plan a trip to Japan', 1798000001),
+            ('20261220_101010_trip', 'assistant', 'Booked the flights', 1798000002);
         `);
         const open = (hermesSessionId: string, suffix: string) =>
           botThreads.openSession({
@@ -5837,7 +5843,25 @@ it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))("Hermes profile bots", (
           "the list names the chat that continues the session",
         );
 
+        // Telegram continued the session after the chat imported it.
+        db.exec(`
+          INSERT INTO messages (session_id, role, content, timestamp, reasoning_content) VALUES
+            ('20261220_101010_trip', 'user', 'Add a day in Kyoto', 1798000100, NULL),
+            ('20261220_101010_trip', 'assistant', 'Added Kyoto', 1798000101, 'Checking trains');
+        `);
         assert.deepStrictEqual(yield* open("20261220_101010_trip", "again"), { threadId });
+        const continued = [
+          "user:Plan a trip to Japan",
+          "assistant:Booked the flights",
+          "user:Add a day in Kyoto",
+          "assistant:Added Kyoto",
+        ];
+        assert.deepStrictEqual(
+          (yield* orchestrator.getThreadProjection(threadId)).messages.map(
+            (message) => `${message.role}:${message.text}`,
+          ),
+          continued,
+        );
         // Hermes compressed the session under a new id; the chat still continues it.
         db.exec(`
           UPDATE sessions SET end_reason = 'compression' WHERE id = '20261220_101010_trip';
@@ -5849,6 +5873,13 @@ it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))("Hermes profile bots", (
         assert.equal(listed?.hermesSessionId, "20261221_090000_tip");
         assert.equal(listed?.threadId, threadId);
         assert.deepStrictEqual(yield* open("20261221_090000_tip", "tip"), { threadId });
+        assert.deepStrictEqual(
+          (yield* orchestrator.getThreadProjection(threadId)).messages.map(
+            (message) => `${message.role}:${message.text}`,
+          ),
+          continued,
+          "a reopen appends each Hermes message once",
+        );
         assert.equal(
           hermesSessionOpens.length,
           opensBefore + 1,

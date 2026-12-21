@@ -30,7 +30,7 @@ const SYNC_EVENT_PREFIX = "hermes-sync:v1";
 const isBotError = Schema.is(BotError);
 // Each remote check is an ssh round trip; a local one is one indexed read.
 export const LOCAL_POLL_INTERVAL = Duration.seconds(5);
-export const REMOTE_POLL_INTERVAL = Duration.seconds(12);
+const REMOTE_POLL_INTERVAL = Duration.seconds(12);
 const CAUGHT_UP: HermesMessagesCursor = { afterId: Number.MAX_SAFE_INTEGER, afterTimestamp: 0 };
 
 const ACTIVE_RUN_STATUSES: ReadonlySet<OrchestrationV2Run["status"]> = new Set([

@@ -186,6 +186,7 @@ import * as ResourceTelemetry from "../src/resourceTelemetry/ResourceTelemetry.t
 import * as ReviewService from "../src/review/ReviewService.ts";
 import * as ScheduledTasks from "../src/scheduledTasks/ScheduledTaskService.ts";
 import * as BotService from "../src/bots/BotService.ts";
+import * as BotSessionSync from "../src/bots/BotSessionSync.ts";
 import * as BotThreads from "../src/bots/BotThreads.ts";
 import * as SecretCheck from "../src/secrets/SecretCheck.ts";
 import * as SecretRequests from "../src/secrets/SecretRequests.ts";
@@ -1383,6 +1384,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
         Layer.mock(BotService.BotService)({}),
         Layer.mock(BotThreads.BotThreads)({}),
+        Layer.mock(BotSessionSync.BotSessionSync)({ watch: () => Effect.void }),
         Workflows.layerDisabled,
         Layer.mock(WorkflowRuntime.WorkflowDefinitions)({}),
         Layer.mock(SecretRequests.SecretRequests)({}),
