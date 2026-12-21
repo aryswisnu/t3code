@@ -19,12 +19,16 @@ import {
 import {
   type HermesRemote,
   readRemoteHermesAvatar,
+  readRemoteHermesMessagesSince,
   readRemoteHermesProfiles,
   readRemoteHermesSessions,
 } from "@t3tools/provider-hermes/remote";
 import {
+  type HermesMessagesCursor,
+  type HermesMessagesSince,
   type HermesSession,
   hermesProfileHome,
+  readHermesMessagesSince,
   readHermesSessions,
 } from "@t3tools/provider-hermes/sessions";
 import { HermesSettings } from "@t3tools/provider-hermes/settings";
@@ -97,6 +101,14 @@ export class BotService extends Context.Service<
       id: BotId,
       hermesSessionId: string,
     ) => Effect.Effect<BoundHermesSession | null, BotError>;
+    /** The SSH host Hermes runs on, or null when it runs on this machine. */
+    readonly hermesHost: Effect.Effect<string | null, BotError>;
+    /** The messages of a Hermes session's lineage after the cursor, read-only. */
+    readonly messagesSince: (
+      id: BotId,
+      hermesSessionId: string,
+      cursor: HermesMessagesCursor,
+    ) => Effect.Effect<HermesMessagesSince, BotError>;
   }
 >()("t3/bots/BotService") {}
 
@@ -314,6 +326,31 @@ const make = Effect.gen(function* () {
   const findSession = (id: BotId, hermesSessionId: string) =>
     readSessions(id, { id: hermesSessionId }).pipe(Effect.map((sessions) => sessions[0] ?? null));
 
+  const messagesSince = Effect.fn("BotService.messagesSince")(function* (
+    id: BotId,
+    hermesSessionId: string,
+    cursor: HermesMessagesCursor,
+  ) {
+    const remote = yield* hermesRemote;
+    const readError = (cause: unknown) =>
+      botError(`Could not read the Hermes messages of @${id}.`, cause);
+    if (remote !== null) {
+      return yield* readRemoteHermesMessagesSince(remote, id, hermesSessionId, cursor).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.mapError(readError),
+      );
+    }
+    return yield* root.pipe(
+      Effect.flatMap((hermes) => hermesProfileHome(hermes, id)),
+      Effect.flatMap((home) =>
+        readHermesMessagesSince(path.join(home, "state.db"), hermesSessionId, cursor),
+      ),
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError(readError),
+    );
+  });
+
   return BotService.of({
     list,
     listWithAvatars,
@@ -322,6 +359,8 @@ const make = Effect.gen(function* () {
     findBySlug,
     listSessions,
     findSession,
+    hermesHost: hermesRemote.pipe(Effect.map((remote) => remote?.host ?? null)),
+    messagesSince,
   });
 });
 

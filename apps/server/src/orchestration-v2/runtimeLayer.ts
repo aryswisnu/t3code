@@ -69,6 +69,7 @@ import * as ThreadForkService from "./ThreadForkService.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as BotService from "../bots/BotService.ts";
+import * as BotSessionSync from "../bots/BotSessionSync.ts";
 import * as BotThreads from "../bots/BotThreads.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as FeedbackStore from "../feedback/FeedbackStore.ts";
@@ -317,12 +318,16 @@ const layerSecretRequestsProvided = SecretRequests.layer.pipe(
 const layerFeedbackStoreProvided = FeedbackStore.layer.pipe(
   Layer.provide(layerThreadManagementProvided),
 );
+const layerBotSessionSyncProvided = BotSessionSync.layer.pipe(
+  Layer.provide(Layer.mergeAll(layerEventSink, ThreadCommandExecutor.layer)),
+);
 const layerBotThreadsProvided = BotThreads.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerThreadLaunchProvided,
       layerThreadManagementProvided,
       layerAgentSessionImporterProvided,
+      layerBotSessionSyncProvided,
     ).pipe(Layer.provideMerge(layerProjectService)),
   ),
 );
@@ -445,6 +450,10 @@ export const layerProduction = Layer.mergeAll(
   layerThreadImportProvided,
   layerScheduledTaskProvided,
   layerBotThreadsProvided,
+  layerBotSessionSyncProvided,
+  BotSessionSync.layerTurnReactor.pipe(
+    Layer.provide(Layer.merge(layerBotSessionSyncProvided, layerOrchestratorProvided)),
+  ),
   layerWorkflowsProvided,
   layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,

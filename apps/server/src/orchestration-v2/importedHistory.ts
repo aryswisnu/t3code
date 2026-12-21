@@ -1,6 +1,8 @@
 import {
   EventId,
   MessageId,
+  type NodeId,
+  type RunId,
   type ThreadId,
   TurnItemId,
   type OrchestrationV2ConversationMessage,
@@ -25,17 +27,31 @@ export function importedMessageEvents(input: {
   readonly threadId: ThreadId;
   readonly index: number;
   readonly message: ImportedHistoryMessage;
+  /** Names the message in place of its index: one appended after the thread's first import. */
+  readonly key?: string;
+  /** The run the message shows after, for one that arrived after that run; run-less by default. */
+  readonly run?: { readonly runId: RunId; readonly nodeId: NodeId | null };
 }): ReadonlyArray<OrchestrationV2DomainEvent> {
   const ordinal = input.index + 1;
-  const suffix = String(input.index).padStart(6, "0");
-  const messageId = MessageId.make(`${input.threadId}:${suffix}`);
+  const suffix = input.key ?? String(input.index).padStart(6, "0");
+  const messageId = MessageId.make(
+    input.key === undefined
+      ? `${input.threadId}:${suffix}`
+      : `${input.threadId}:${input.prefix}:${suffix}`,
+  );
   const turnItemId = TurnItemId.make(`${input.prefix}:turn-item:${input.threadId}:${suffix}`);
   const at = DateTime.makeUnsafe(input.message.createdAt);
+  const runId = input.run?.runId ?? null;
+  const nodeId = input.run?.nodeId ?? null;
+  const placement = {
+    ...(runId === null ? {} : { runId }),
+    ...(nodeId === null ? {} : { nodeId }),
+  };
   const common = {
     id: turnItemId,
     threadId: input.threadId,
-    runId: null,
-    nodeId: null,
+    runId,
+    nodeId,
     providerThreadId: null,
     providerTurnId: null,
     nativeItemRef: null,
@@ -51,6 +67,7 @@ export function importedMessageEvents(input: {
     id: EventId.make(turnItemId),
     type: "turn-item.updated",
     threadId: input.threadId,
+    ...placement,
     occurredAt: at,
     payload,
   });
@@ -64,8 +81,8 @@ export function importedMessageEvents(input: {
     creationSource: "server",
     id: messageId,
     threadId: input.threadId,
-    runId: null,
-    nodeId: null,
+    runId,
+    nodeId,
     role: input.message.role,
     text: input.message.text,
     attachments: [],
@@ -97,6 +114,7 @@ export function importedMessageEvents(input: {
       id: EventId.make(`${input.prefix}:message:${input.threadId}:${suffix}`),
       type: "message.updated",
       threadId: input.threadId,
+      ...placement,
       occurredAt: at,
       payload: message,
     },

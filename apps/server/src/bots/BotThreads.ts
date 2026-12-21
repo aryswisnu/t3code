@@ -37,6 +37,7 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as BotService from "./BotService.ts";
+import * as BotSessionSync from "./BotSessionSync.ts";
 
 const isBotError = Schema.is(BotError);
 
@@ -161,6 +162,7 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const sessionImporter = yield* AgentSessionImporter.AgentSessionImporter;
+  const sessionSync = yield* BotSessionSync.BotSessionSync;
   // One chat per Hermes session, even when two clients open it at once.
   const sessionLock = yield* KeyedLock.make<string>();
 
@@ -278,7 +280,10 @@ const make = Effect.gen(function* () {
                 threadId: session.threadId,
                 workspaceRoot: owner.value.workspaceRoot,
               });
+              yield* sessionSync.markCaughtUp(session.threadId);
             }
+            // Messages sent to the session from the Hermes app, Telegram or the CLI since.
+            yield* sessionSync.sync(session.threadId);
             return { threadId: session.threadId };
           }
           const project = yield* firstProject();
@@ -296,6 +301,7 @@ const make = Effect.gen(function* () {
             threadId,
             workspaceRoot: project.workspaceRoot,
           });
+          yield* sessionSync.markCaughtUp(threadId);
           return { threadId };
         }),
       );
@@ -387,7 +393,20 @@ const make = Effect.gen(function* () {
   const routeMessage = Effect.fn("BotThreads.routeMessage")(
     function* (command: MessageDispatch) {
       const parsed = isPlainSend(command) ? leadingBotMention(command.text) : null;
-      if (parsed === null) return null;
+      if (parsed === null) {
+        // A bot chat shows what reached its Hermes session elsewhere before the new turn.
+        const shell = yield* threads.getThreadShell(command.threadId);
+        if (shell?.lineage.botId !== undefined) {
+          yield* sessionSync
+            .sync(command.threadId)
+            .pipe(
+              Effect.catch((error) =>
+                Effect.logWarning("bots.hermes-sync.before-send-failed", { error: error.message }),
+              ),
+            );
+        }
+        return null;
+      }
       const bot = yield* bots.findBySlug(parsed.slug);
       if (bot === null) return null;
       const modelSelection = yield* currentHermesSelection(bot);
