@@ -55,6 +55,10 @@ export interface BotProvenance {
 
 const USER_FROM_WEB: BotProvenance = { createdBy: "user", creationSource: "web" };
 
+// A chat stays usable when Hermes can't be read; the next open, send or poll catches it up.
+const logSyncError = (error: BotError) =>
+  Effect.logWarning("bots.hermes-sync.failed", { error: error.message });
+
 type MessageDispatch = Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
 
 /** A message that starts with `@slug`, then the task. Only a leading mention counts. */
@@ -280,10 +284,10 @@ const make = Effect.gen(function* () {
                 threadId: session.threadId,
                 workspaceRoot: owner.value.workspaceRoot,
               });
-              yield* sessionSync.markCaughtUp(session.threadId);
+              yield* sessionSync.markCaughtUp(session.threadId).pipe(Effect.catch(logSyncError));
             }
-            // Messages sent to the session from the Hermes app, Telegram or the CLI since.
-            yield* sessionSync.sync(session.threadId);
+            // A reopen reuses the chat; this brings in what reached Hermes from elsewhere.
+            yield* sessionSync.sync(session.threadId).pipe(Effect.catch(logSyncError));
             return { threadId: session.threadId };
           }
           const project = yield* firstProject();
@@ -301,7 +305,7 @@ const make = Effect.gen(function* () {
             threadId,
             workspaceRoot: project.workspaceRoot,
           });
-          yield* sessionSync.markCaughtUp(threadId);
+          yield* sessionSync.markCaughtUp(threadId).pipe(Effect.catch(logSyncError));
           return { threadId };
         }),
       );
@@ -397,13 +401,7 @@ const make = Effect.gen(function* () {
         // A bot chat shows what reached its Hermes session elsewhere before the new turn.
         const shell = yield* threads.getThreadShell(command.threadId);
         if (shell?.lineage.botId !== undefined) {
-          yield* sessionSync
-            .sync(command.threadId)
-            .pipe(
-              Effect.catch((error) =>
-                Effect.logWarning("bots.hermes-sync.before-send-failed", { error: error.message }),
-              ),
-            );
+          yield* sessionSync.sync(command.threadId).pipe(Effect.catch(logSyncError));
         }
         return null;
       }
