@@ -343,6 +343,15 @@ describe("readHermesMessagesSince", () => {
         yield* readHermesMessagesSince(file, "root", { afterId: 12, afterTimestamp: 0 }),
         { maxId: 12, messages: [] },
       );
+      const db = new NodeSqlite.DatabaseSync(file);
+      db.exec(
+        "INSERT INTO messages (session_id, role, content, timestamp) SELECT session_id, role, content, timestamp + 100 FROM messages; DELETE FROM messages WHERE id <= 12;",
+      );
+      db.close();
+      assert.deepStrictEqual(
+        yield* readHermesMessagesSince(file, "root", { afterId: 12, afterTimestamp: 0 }),
+        { maxId: 24, messages: [] },
+      );
       assert.deepStrictEqual(
         yield* readHermesMessagesSince(path.join(dir, "missing.db"), "root", {
           afterId: null,

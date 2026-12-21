@@ -289,6 +289,8 @@ const MESSAGES_SINCE_SQL = `
   SELECT m.id, m.role, m.content, m.reasoning_content, m.reasoning, m.timestamp
   FROM lineage m
   WHERE m.id > ? AND m.id <= ? AND m.timestamp > ?
+    -- /retry, /undo and /compress can rewrite the whole transcript under new ids: nothing new.
+    AND (? = 0 OR EXISTS (SELECT 1 FROM lineage kept WHERE kept.id <= ?))
     AND m.role IN ('user', 'assistant')
     AND (m.active = 1 OR m.compacted = 1)
     AND COALESCE(m._compressed_summary, 0) = 0
@@ -322,7 +324,17 @@ export const hermesMessagesParams = (
   sessionId: string,
   cursor: HermesMessagesCursor,
   maxId: number | "$maxId",
-) => [sessionId, cursor.afterId ?? 0, maxId, cursor.afterId === null ? cursor.afterTimestamp : 0];
+) => {
+  const afterId = cursor.afterId ?? 0;
+  return [
+    sessionId,
+    afterId,
+    maxId,
+    cursor.afterId === null ? cursor.afterTimestamp : 0,
+    afterId,
+    afterId,
+  ];
+};
 
 interface MessageRow {
   readonly id: number;
