@@ -5620,16 +5620,28 @@ const layerBotApplicationDataPlaneTest = Layer.mergeAll(
   Layer.provide(layerPlatformTest),
 );
 
-const layerHermesRegistry = (status: ServerProvider["status"]) =>
+// `stale`: the cached snapshot predates the profile; only a refresh lists it.
+const layerHermesRegistry = (status: ServerProvider["status"], stale = false) =>
   Layer.effect(
     ProviderRegistry.ProviderRegistry,
     Effect.service(ProviderRegistry.ProviderRegistry).pipe(
-      Effect.map((empty) =>
-        ProviderRegistry.ProviderRegistry.of({
+      Effect.map((empty) => {
+        let current = stale
+          ? {
+              ...hermesProvider(status),
+              models: hermesProvider(status).models.filter((model) => model.slug === "default"),
+            }
+          : hermesProvider(status);
+        return ProviderRegistry.ProviderRegistry.of({
           ...empty,
-          getProviders: Effect.succeed([hermesProvider(status)]),
-        }),
-      ),
+          getProviders: Effect.sync(() => [current]),
+          refresh: () =>
+            Effect.sync(() => {
+              current = hermesProvider(status);
+              return [current];
+            }),
+        });
+      }),
     ),
   ).pipe(Layer.provide(ProviderRegistry.layerEmpty));
 
@@ -5650,13 +5662,13 @@ const layerHermesHome = Layer.effect(
   }),
 ).pipe(Layer.provide(NodeServices.layer));
 
-const layerBotThreadsTest = (status: ServerProvider["status"]) =>
+const layerBotThreadsTest = (status: ServerProvider["status"], stale = false) =>
   BotThreads.layer.pipe(
     Layer.provideMerge(
       Layer.mergeAll(layerThreadLaunchBase, BotService.layer).pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            layerHermesRegistry(status),
+            layerHermesRegistry(status, stale),
             layerHermesHome,
             layerTerminalManagerTest,
             ServerSecretStore.layer,
@@ -5773,6 +5785,32 @@ it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))("Hermes profile bots", (
       }).pipe(Effect.provide(layerBotThreadsTest("ready"))),
   );
 });
+
+it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))(
+  "Hermes profile bots added after the provider check",
+  (it) => {
+    it.effect("opens the home chat of a profile the cached Hermes models lack", () =>
+      Effect.gen(function* () {
+        const botThreads = yield* BotThreads.BotThreads;
+        yield* ProjectService.ProjectService.pipe(
+          Effect.flatMap((projects) =>
+            projects.create({
+              commandId: CommandId.make("bot-stale-hermes-project:project"),
+              projectId: ProjectId.make("bot-stale-hermes-project"),
+              title: "bot-stale-hermes-project",
+              workspaceRoot: "/tmp/bot-stale-hermes-project",
+            }),
+          ),
+        );
+        const opened = yield* botThreads.ensureHomeThread({
+          id: BotId.make("release_bot"),
+          commandId: CommandId.make("bot-stale-hermes:open"),
+        });
+        assert.isTrue(opened.created);
+      }).pipe(Effect.provide(layerBotThreadsTest("ready", true))),
+    );
+  },
+);
 
 it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))(
   "Hermes profile bots without Hermes",

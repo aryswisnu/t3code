@@ -15,6 +15,7 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
   type OrchestrationV2ThreadShell,
+  ProviderDriverKind,
   type RunId,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -62,6 +63,8 @@ export const leadingBotMention = (
 };
 
 /** The bot's Hermes profile on a ready Hermes provider that lists it; null when Hermes can't run it. */
+const HERMES_DRIVER = ProviderDriverKind.make("hermes");
+
 export const hermesSelection = (
   providers: ReadonlyArray<ServerProvider>,
   bot: Pick<Bot, "id">,
@@ -177,8 +180,17 @@ const make = Effect.gen(function* () {
     return first.id;
   });
 
+  // Hermes' model list is cached from its last check; a profile made since needs a fresh one.
+  const currentHermesSelection = Effect.fn("BotThreads.currentHermesSelection")(function* (
+    bot: Bot,
+  ) {
+    const cached = hermesSelection(yield* providerRegistry.getProviders, bot);
+    if (cached !== null) return cached;
+    return hermesSelection(yield* providerRegistry.refresh(HERMES_DRIVER), bot);
+  });
+
   const requireHermes = Effect.fn("BotThreads.requireHermes")(function* (bot: Bot) {
-    const selection = hermesSelection(yield* providerRegistry.getProviders, bot);
+    const selection = yield* currentHermesSelection(bot);
     if (selection === null) {
       return yield* new BotError({
         message: `Hermes can't run @${bot.slug}. Install Hermes Agent and check it in Settings.`,
@@ -353,7 +365,7 @@ const make = Effect.gen(function* () {
       if (parsed === null) return null;
       const bot = yield* bots.findBySlug(parsed.slug);
       if (bot === null) return null;
-      const modelSelection = hermesSelection(yield* providerRegistry.getProviders, bot);
+      const modelSelection = yield* currentHermesSelection(bot);
       if (modelSelection === null) return null;
       const caller = yield* threads.getThreadShell(command.threadId);
       // In a bot's own chats the mention is plain text to that bot.
