@@ -10,12 +10,15 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import {
+  type HermesAvatar,
   type HermesProfile,
   hermesRoot,
+  readHermesAvatar,
   readHermesProfiles,
 } from "@t3tools/provider-hermes/profiles";
 import {
   type HermesRemote,
+  readRemoteHermesAvatar,
   readRemoteHermesProfiles,
   readRemoteHermesSessions,
 } from "@t3tools/provider-hermes/remote";
@@ -58,6 +61,17 @@ const profileSlug = (name: string) =>
 const botError = (message: string, cause?: unknown) =>
   new BotError({ message, ...(cause === undefined ? {} : { cause }) });
 
+/** A bot with its Hermes avatar file, which the bot list signs a URL for. */
+export interface BotWithAvatar {
+  readonly bot: Bot;
+  readonly avatar: HermesAvatar | null;
+}
+
+export interface BotAvatarImage {
+  readonly bytes: Uint8Array;
+  readonly mimeType: string;
+}
+
 /** A Hermes session with the THOR chat that continues it. */
 export interface BoundHermesSession extends HermesSession {
   readonly threadId: ThreadId | null;
@@ -68,6 +82,9 @@ export class BotService extends Context.Service<
   {
     /** The Hermes profiles, read from disk on every call, or briefly cached from the SSH host. */
     readonly list: () => Effect.Effect<BotListResult, BotError>;
+    readonly listWithAvatars: () => Effect.Effect<ReadonlyArray<BotWithAvatar>, BotError>;
+    /** The bot's avatar image, or null; a remote image is fetched once per file version. */
+    readonly avatar: (id: BotId) => Effect.Effect<BotAvatarImage | null, BotError>;
     readonly find: (id: BotId) => Effect.Effect<Bot | null, BotError>;
     readonly findBySlug: (slug: string) => Effect.Effect<Bot | null, BotError>;
     /** The profile's Hermes sessions as `hermes sessions list` shows them, newest first. */
@@ -97,6 +114,10 @@ const make = Effect.gen(function* () {
       }
     | undefined
   >(undefined);
+  // One image per host and profile, kept while its avatar version is unchanged.
+  const remoteAvatars = yield* Ref.make(
+    new Map<string, { readonly version: string; readonly image: BotAvatarImage }>(),
+  );
 
   const root = Effect.gen(function* () {
     const environment = yield* HostProcess.Environment;
@@ -137,7 +158,7 @@ const make = Effect.gen(function* () {
     return profiles;
   });
 
-  const list = Effect.fn("BotService.list")(function* () {
+  const listWithAvatars = Effect.fn("BotService.listWithAvatars")(function* () {
     const remote = yield* hermesRemote;
     const profiles =
       remote === null
@@ -148,21 +169,68 @@ const make = Effect.gen(function* () {
           )
         : yield* readRemoteProfiles(remote);
     const seen = new Set<string>();
-    const bots: Array<Bot> = [];
+    const bots: Array<BotWithAvatar> = [];
     for (const profile of profiles) {
       const slug = profileSlug(profile.name);
       // Two names can share a slug (`a_b`, `a-b`); the first one keeps it.
       if (!isBotSlug(slug) || seen.has(slug)) continue;
       seen.add(slug);
       bots.push({
-        id: BotId.make(profile.name),
-        slug,
-        name: profile.title.slice(0, 80),
-        avatar: profile.title.trim().charAt(0).toUpperCase() || "H",
-        color: BOT_COLOR,
+        bot: {
+          id: BotId.make(profile.name),
+          slug,
+          name: profile.title.slice(0, 80),
+          avatar: profile.title.trim().charAt(0).toUpperCase() || "H",
+          color: BOT_COLOR,
+        },
+        avatar: profile.avatar,
       });
     }
-    return { bots };
+    return bots;
+  });
+
+  const list = () =>
+    listWithAvatars().pipe(Effect.map((entries) => ({ bots: entries.map(({ bot }) => bot) })));
+
+  const avatar = Effect.fn("BotService.avatar")(function* (id: BotId) {
+    const entry = (yield* listWithAvatars()).find(({ bot }) => bot.id === id);
+    if (entry?.avatar == null) return null;
+    const file = entry.avatar;
+    const readError = (cause: unknown) =>
+      botError(`Could not read @${entry.bot.slug}'s avatar.`, cause);
+    const remote = yield* hermesRemote;
+    if (remote === null) {
+      return yield* root.pipe(
+        Effect.flatMap((hermes) => hermesProfileHome(hermes, id)),
+        Effect.flatMap((home) =>
+          readHermesAvatar(home).pipe(
+            Effect.flatMap((current) =>
+              current === null
+                ? Effect.succeed(null)
+                : fs
+                    .readFile(path.join(home, "assets", current.fileName))
+                    .pipe(Effect.map((bytes) => ({ bytes, mimeType: current.mimeType }))),
+            ),
+          ),
+        ),
+        Effect.provideService(FileSystem.FileSystem, fs),
+        Effect.provideService(Path.Path, path),
+        Effect.mapError(readError),
+      );
+    }
+    const key = `${remote.host}\u0000${id}`;
+    const cached = (yield* Ref.get(remoteAvatars)).get(key);
+    if (cached?.version === file.version) return cached.image;
+    const bytes = yield* readRemoteHermesAvatar(remote, id, file.fileName).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.mapError(readError),
+    );
+    if (bytes === null) return null;
+    const image = { bytes, mimeType: file.mimeType };
+    yield* Ref.update(remoteAvatars, (images) =>
+      new Map(images).set(key, { version: file.version, image }),
+    );
+    return image;
   });
 
   const find = (id: BotId) =>
@@ -246,7 +314,15 @@ const make = Effect.gen(function* () {
   const findSession = (id: BotId, hermesSessionId: string) =>
     readSessions(id, { id: hermesSessionId }).pipe(Effect.map((sessions) => sessions[0] ?? null));
 
-  return BotService.of({ list, find, findBySlug, listSessions, findSession });
+  return BotService.of({
+    list,
+    listWithAvatars,
+    avatar,
+    find,
+    findBySlug,
+    listSessions,
+    findSession,
+  });
 });
 
 export const layer = Layer.effect(BotService, make);

@@ -32,6 +32,8 @@ export const Bot = Schema.Struct({
   name: BotName,
   avatar: BotAvatar,
   color: BotColor,
+  /** The profile's avatar image as a signed relative URL that changes with the file; absent without one. */
+  avatarUrl: Schema.optional(TrimmedNonEmptyString),
 });
 export type Bot = typeof Bot.Type;
 

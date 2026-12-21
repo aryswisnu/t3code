@@ -129,6 +129,8 @@ it.layer(layer)("BotService", (it) => {
   );
 });
 
+const REMOTE_AVATAR = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70]);
+
 // Hermes on an SSH host: a fake `ssh` runs the helper locally against a "remote" root that only
 // the remote side can see, so the bots listed prove the read went over ssh.
 const remoteHermes = Layer.effect(
@@ -140,17 +142,23 @@ const remoteHermes = Layer.effect(
     const remoteRoot = path.join(dir, "remote");
     yield* fs.makeDirectory(path.join(remoteRoot, "profiles", "remote_bot"), { recursive: true });
     yield* fs.writeFileString(path.join(remoteRoot, "profiles", "remote_bot", "SOUL.md"), "soul");
+    yield* fs.makeDirectory(path.join(remoteRoot, "profiles", "remote_bot", "assets"));
+    yield* fs.writeFile(
+      path.join(remoteRoot, "profiles", "remote_bot", "assets", "avatar.jpg"),
+      REMOTE_AVATAR,
+    );
     const bin = path.join(dir, "bin");
     yield* fs.makeDirectory(bin);
     yield* fs.writeFileString(
       path.join(bin, "ssh"),
-      '#!/bin/sh\nHERMES_HOME="$FAKE_REMOTE_HERMES" exec python3 -\n',
+      '#!/bin/sh\necho call >> "$FAKE_SSH_LOG"\nHERMES_HOME="$FAKE_REMOTE_HERMES" exec python3 -\n',
     );
     yield* fs.chmod(path.join(bin, "ssh"), 0o755);
     const hostEnvironment = yield* HostProcess.Environment;
     return {
       HERMES_HOME: path.join(dir, "local"),
       FAKE_REMOTE_HERMES: remoteRoot,
+      FAKE_SSH_LOG: path.join(dir, "ssh.log"),
       PATH: `${bin}:${hostEnvironment.PATH ?? ""}`,
     };
   }),
@@ -183,6 +191,24 @@ it.layer(remoteLayer)("BotService with Hermes on an SSH host", (it) => {
         ["default", "remote_bot"],
       );
       assert.deepStrictEqual(yield* bots.listSessions(BotId.make("remote_bot")), []);
+    }),
+  );
+
+  it.effect("fetches a remote avatar over ssh once per file version", () =>
+    Effect.gen(function* () {
+      const bots = yield* BotService.BotService;
+      const fs = yield* FileSystem.FileSystem;
+      const { FAKE_SSH_LOG: log } = yield* HostProcess.Environment;
+      const sshCalls = fs
+        .readFileString(log!)
+        .pipe(Effect.map((text) => text.trim().split("\n").length));
+      const first = yield* bots.avatar(BotId.make("remote_bot"));
+      assert.deepStrictEqual(first, { bytes: REMOTE_AVATAR, mimeType: "image/jpeg" });
+      const afterFirst = yield* sshCalls;
+      // The profile list is cached briefly and the image per version: a repeat runs no ssh.
+      assert.deepStrictEqual(yield* bots.avatar(BotId.make("remote_bot")), first);
+      assert.strictEqual(yield* sshCalls, afterFirst);
+      assert.isNull(yield* bots.avatar(BotId.make("default")));
     }),
   );
 });

@@ -165,6 +165,7 @@ import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts"
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as BotService from "./bots/BotService.ts";
+import { listBotsWithAvatarUrls } from "./bots/BotAvatars.ts";
 import * as BotThreads from "./bots/BotThreads.ts";
 import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
@@ -3218,7 +3219,8 @@ export const layerWsRpc = (
         [WS_METHODS.workflowsSaveDefinition]: (input) =>
           workflowDefinitions.save(input.name, input.source),
         [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
-        [WS_METHODS.botsList]: (_input) => bots.list(),
+        [WS_METHODS.botsList]: (_input) =>
+          listBotsWithAvatarUrls().pipe(Effect.provideService(BotService.BotService, bots)),
         [WS_METHODS.botsListSessions]: (input) =>
           bots.listSessions(input.id, input.limit).pipe(Effect.map((sessions) => ({ sessions }))),
         [WS_METHODS.botsNewChat]: (input) => botThreads.newChat(input),

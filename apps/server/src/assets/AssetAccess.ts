@@ -2,6 +2,7 @@ import type { AssetResource } from "@t3tools/contracts";
 import {
   AssetAttachmentNotFoundError,
   AssetSourceControlMediaUrlValidationError,
+  BotId,
   AssetPreviewTypeValidationError,
   AssetProjectFaviconInspectionError,
   AssetProjectFaviconNotFoundError,
@@ -50,6 +51,7 @@ import * as Stream from "effect/Stream";
 
 import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import * as AssetSigner from "./AssetSigner.ts";
+import * as BotService from "../bots/BotService.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -191,6 +193,14 @@ const AssetClaimsSchema = Schema.Union([
     version: Schema.Literal(1),
     kind: Schema.Literal("environment-theme-background"),
     themeId: EnvironmentThemeId,
+    expiresAt: Schema.Number,
+  }),
+  Schema.Struct({
+    version: Schema.Literal(1),
+    kind: Schema.Literal("bot-avatar"),
+    botId: BotId,
+    /** The avatar file's version, so a changed image gets a new URL. */
+    avatarVersion: Schema.String,
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -1027,6 +1037,30 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   };
 });
 
+/**
+ * A bot avatar URL that stays the same for at least half an hour, so browsers reuse the cached
+ * image across bot list refreshes; a new avatar version changes it at once.
+ */
+export const issueBotAvatarUrl = Effect.fn("AssetAccess.issueBotAvatarUrl")(function* (input: {
+  readonly botId: BotId;
+  readonly avatarVersion: string;
+  readonly fileName: string;
+}) {
+  const issuedAt = yield* Clock.currentTimeMillis;
+  const claims: AssetClaims = {
+    version: 1,
+    kind: "bot-avatar",
+    botId: input.botId,
+    avatarVersion: input.avatarVersion,
+    expiresAt:
+      (Math.floor(issuedAt / PROJECT_FAVICON_TOKEN_BUCKET_MS) + 2) *
+      PROJECT_FAVICON_TOKEN_BUCKET_MS,
+  };
+  const encodedPayload = base64UrlEncode(encodeAssetClaims(claims));
+  const signature = yield* (yield* AssetSigner.AssetSigner).sign(encodedPayload);
+  return `${ASSET_ROUTE_PREFIX}/${encodedPayload}.${signature}/${encodeURIComponent(input.fileName)}`;
+});
+
 export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   token: string,
   relativePath: string,
@@ -1117,6 +1151,19 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
           itemId: claims.itemId,
           cause,
         }),
+      ),
+      Effect.orElseSucceed(() => null),
+    );
+    return image ? ({ kind: "bytes", ...image } satisfies ResolvedAsset) : null;
+  }
+
+  if (claims.kind === "bot-avatar") {
+    // Optional so asset routes run without the bot runtime, as in tests and tools.
+    const bots = yield* Effect.serviceOption(BotService.BotService);
+    if (Option.isNone(bots)) return null;
+    const image = yield* bots.value.avatar(claims.botId).pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("Failed to read a bot avatar.", { botId: claims.botId, cause }),
       ),
       Effect.orElseSucceed(() => null),
     );
