@@ -20,7 +20,6 @@ import {
   type McpServerProjectOverrides,
   missingWorkspaceMessage,
   type ServerSettings as ServerSettingsType,
-  BotId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -308,7 +307,6 @@ function makeThreadCreatedEvent(input: {
   readonly projectId?: ProjectId;
   readonly delegatedBy?: ThreadId;
   readonly toolOverrides?: ThreadToolOverrides;
-  readonly botId?: BotId;
 }) {
   return Effect.gen(function* () {
     const projectId =
@@ -341,16 +339,6 @@ function makeThreadCreatedEvent(input: {
               relationshipToParent: "subagent",
               rootThreadId: input.delegatedBy,
             },
-      ...(input.botId === undefined
-        ? {}
-        : {
-            lineage: {
-              parentThreadId: null,
-              relationshipToParent: null,
-              rootThreadId: input.threadId,
-              botId: input.botId,
-            },
-          }),
       forkedFrom: null,
       createdAt: input.now,
       updatedAt: input.now,
@@ -1749,59 +1737,6 @@ it.effect(
         ),
       );
     }),
-);
-
-it.effect("ProviderSessionManagerV2 gives only a bot thread the bot capability", () =>
-  Effect.gen(function* () {
-    const state = yield* Ref.make(emptyState);
-    const mcpConfigs = yield* Ref.make<
-      ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
-    >([]);
-    const capabilitiesOf = (threadId: ThreadId, botId?: BotId) =>
-      Effect.gen(function* () {
-        const eventSink = yield* EventSink.EventSinkV2;
-        const idAllocator = yield* IdAllocator.IdAllocatorV2;
-        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-        const registry = yield* McpSessionRegistry.McpSessionRegistry;
-        const now = yield* DateTime.now;
-        const providerSessionId = yield* idAllocator.allocate.providerSession({
-          providerInstanceId: modelSelection.instanceId,
-          threadId,
-        });
-        yield* eventSink.write({
-          events: [
-            yield* makeThreadCreatedEvent({
-              idAllocator,
-              threadId,
-              now,
-              ...(botId === undefined ? {} : { botId }),
-            }),
-          ],
-        });
-        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
-        const captured = (yield* Ref.get(mcpConfigs)).at(-1);
-        const token = captured?.authorizationHeader.replace(/^Bearer\s+/, "");
-        const resolved = yield* registry.resolve(token!);
-        yield* manager.close(providerSessionId);
-        return resolved?.capabilities;
-      });
-
-    const [bot, plain] = yield* Effect.all([
-      capabilitiesOf(ThreadId.make("thread-provider-session-manager-bot"), BotId.make("bot-a")),
-      capabilitiesOf(ThreadId.make("thread-provider-session-manager-plain")),
-    ]).pipe(
-      Effect.provide(
-        layerTest({
-          state,
-          idleTimeoutMs: 1_000,
-          mcpConfigs,
-          serverSettingsLayer: ServerSettings.layerTest({}).pipe(Layer.orDie),
-        }),
-      ),
-    );
-    assert.isTrue(bot?.has("bot"));
-    assert.isFalse(plain?.has("bot"));
-  }),
 );
 
 it.effect("ProviderSessionManagerV2 honors a project browser-access opt-out", () =>

@@ -2,23 +2,19 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   BotId,
   CommandId,
-  DEFAULT_SERVER_SETTINGS,
   NodeId,
-  ProjectId,
   ProviderInstanceId,
   RunId,
   type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
 
-import { defaultHomeModel, leadingBotMention, mentionTask } from "./BotThreads.ts";
+import { hermesSelection, leadingBotMention, mentionTask } from "./BotThreads.ts";
 
-it("starts an @bot task under the caller's run with the caller's model and modes", () => {
-  const caller = {
-    modelSelection: { instanceId: ProviderInstanceId.make("claude-local"), model: "claude-opus" },
-    runtimeMode: "approval-required",
-    interactionMode: "plan",
-  } as const;
+const hermes = { instanceId: ProviderInstanceId.make("hermes"), model: "reviewer" };
+
+it("starts an @bot task under the caller's run on the bot's Hermes profile, in the caller's modes", () => {
+  const caller = { runtimeMode: "approval-required", interactionMode: "plan" } as const;
   const command = mentionTask({
     mention: {
       commandId: CommandId.make("command-mention"),
@@ -26,7 +22,8 @@ it("starts an @bot task under the caller's run with the caller's model and modes
       slug: "reviewer",
       text: "Review the diff.",
     },
-    bot: { id: BotId.make("bot-reviewer"), name: "Reviewer", avatar: "🔍" },
+    bot: { id: BotId.make("reviewer"), name: "Reviewer" },
+    modelSelection: hermes,
     caller,
     run: { id: RunId.make("run-caller"), rootNodeId: NodeId.make("node-caller") },
   });
@@ -39,92 +36,41 @@ it("starts an @bot task under the caller's run with the caller's model and modes
     parentRunId: RunId.make("run-caller"),
     parentNodeId: NodeId.make("node-caller"),
     task: "Review the diff.",
-    title: "🔍 Reviewer",
+    title: "Reviewer",
+    modelSelection: hermes,
     ...caller,
     completionWake: "always",
-    botId: BotId.make("bot-reviewer"),
+    botId: BotId.make("reviewer"),
   });
 });
 
-const providerSnapshot = (
-  instanceId: string,
-  models: ReadonlyArray<{ slug: string; isDefault?: boolean; isLegacy?: boolean }>,
-  overrides: Partial<ServerProvider> = {},
-) =>
+const providerSnapshot = (overrides: Partial<ServerProvider>) =>
   ({
-    instanceId: ProviderInstanceId.make(instanceId),
+    instanceId: ProviderInstanceId.make("hermes"),
+    driver: "hermes",
     enabled: true,
     installed: true,
     status: "ready",
-    auth: { status: "authenticated" },
-    models,
+    auth: { status: "unknown" },
+    models: [{ slug: "default" }, { slug: "reviewer" }],
     ...overrides,
   }) as unknown as ServerProvider;
 
-describe("defaultHomeModel", () => {
-  const project = ProjectId.make("project-home");
-  const codex = providerSnapshot("codex", [
-    { slug: "gpt-old", isLegacy: true },
-    { slug: "gpt-5" },
-    { slug: "gpt-5-codex", isDefault: true },
-  ]);
-  const claude = providerSnapshot("claudeAgent", [{ slug: "claude-opus" }]);
+describe("hermesSelection", () => {
+  const bot = { id: BotId.make("reviewer") };
 
-  it("uses the project's default model, then the app's, then the first available model", () => {
-    const projectDefault = {
-      instanceId: ProviderInstanceId.make("claudeAgent"),
-      model: "claude-opus",
-    };
-    const appDefault = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" };
-    assert.deepStrictEqual(
-      defaultHomeModel(
-        {
-          ...DEFAULT_SERVER_SETTINGS,
-          defaultModelSelection: appDefault,
-          projectSettingsOverrides: { [project]: { defaultModelSelection: projectDefault } },
-        },
-        { id: project, defaultModelSelection: null },
-        [codex, claude],
-      ),
-      projectDefault,
-    );
-    assert.deepStrictEqual(
-      defaultHomeModel(
-        { ...DEFAULT_SERVER_SETTINGS, defaultModelSelection: appDefault },
-        { id: project, defaultModelSelection: null },
-        [codex, claude],
-      ),
-      appDefault,
-    );
-    assert.deepStrictEqual(
-      defaultHomeModel(DEFAULT_SERVER_SETTINGS, { id: project, defaultModelSelection: null }, [
-        codex,
-        claude,
-      ]),
-      { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5-codex" },
-    );
+  it("runs the bot's profile on the ready Hermes provider", () => {
+    assert.deepStrictEqual(hermesSelection([providerSnapshot({})], bot), hermes);
   });
 
-  it("skips a configured model whose provider cannot run, and finds none without a ready provider", () => {
-    const signedOut = providerSnapshot("claudeAgent", [{ slug: "claude-opus" }], {
-      auth: { status: "unauthenticated" },
-    } as Partial<ServerProvider>);
-    const appDefault = { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus" };
-    assert.deepStrictEqual(
-      defaultHomeModel({ ...DEFAULT_SERVER_SETTINGS, defaultModelSelection: appDefault }, null, [
-        signedOut,
-        codex,
-      ]),
-      { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5-codex" },
-    );
-    assert.strictEqual(defaultHomeModel(DEFAULT_SERVER_SETTINGS, null, [signedOut]), null);
-  });
-
-  it("trusts a configured model whose provider has not reported yet, as at server start", () => {
-    const appDefault = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" };
-    assert.deepStrictEqual(
-      defaultHomeModel({ ...DEFAULT_SERVER_SETTINGS, defaultModelSelection: appDefault }, null, []),
-      appDefault,
+  it("finds none when Hermes is missing, disabled, not ready or has no such profile", () => {
+    assert.isNull(hermesSelection([], bot));
+    assert.isNull(hermesSelection([providerSnapshot({ enabled: false })], bot));
+    assert.isNull(hermesSelection([providerSnapshot({ installed: false })], bot));
+    assert.isNull(hermesSelection([providerSnapshot({ status: "error" })], bot));
+    assert.isNull(hermesSelection([providerSnapshot({ models: [] })], bot));
+    assert.isNull(
+      hermesSelection([providerSnapshot({ driver: "codex" } as Partial<ServerProvider>)], bot),
     );
   });
 });

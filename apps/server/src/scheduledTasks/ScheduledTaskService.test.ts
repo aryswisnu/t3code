@@ -4,8 +4,6 @@ import * as NodeUtil from "node:util";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
-  BotId,
-  type BotEnsureHomeThreadInput,
   ProjectId,
   ProviderInstanceId,
   ScheduledTaskError,
@@ -28,7 +26,6 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
-import * as BotThreads from "../bots/BotThreads.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -813,100 +810,6 @@ it.effect("a fresh-session task launches one thread, then starts each later run 
       assert.equal(cleared.task.threadMode, "continue");
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
-);
-
-it.effect(
-  "a bot task runs in the bot's home chat, and a new-thread bot task launches a bot thread",
-  () =>
-    Effect.gen(function* () {
-      const botId = BotId.make("bot-reviewer");
-      const home = ThreadId.make("thread:bot-home");
-      const homeRequests = yield* Ref.make<Array<BotEnsureHomeThreadInput>>([]);
-      const launches = yield* Ref.make<Array<ThreadLaunchService.ThreadLaunchInput>>([]);
-      const sends = yield* Ref.make<Array<{ threadId: ThreadId; freshContext?: boolean }>>([]);
-      const layer = ScheduledTaskService.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            ManagedPolicy.layerTest(),
-            Layer.mock(BotThreads.BotThreads)({
-              ensureHomeThread: (input) =>
-                Ref.update(homeRequests, (all) => [...all, input]).pipe(
-                  Effect.as({ threadId: home, created: false } as never),
-                ),
-            }),
-            Layer.mock(ThreadLaunchService.ThreadLaunchService)({
-              launch: (input) =>
-                Ref.update(launches, (all) => [...all, input]).pipe(
-                  Effect.as({ threadId: ThreadId.make("thread:bot-new"), resumed: false } as never),
-                ),
-            }),
-            Layer.mock(ThreadManagementService.ThreadManagementService)({
-              getThreadShell: () =>
-                Effect.succeed({
-                  deletedAt: null,
-                  archivedAt: null,
-                  projectId: ProjectId.make("project:bot-home"),
-                } as never),
-              sendToThread: (input) =>
-                Ref.update(sends, (all) => [
-                  ...all,
-                  {
-                    threadId: input.threadId,
-                    ...(input.freshContext === undefined
-                      ? {}
-                      : { freshContext: input.freshContext }),
-                  },
-                ]).pipe(Effect.as({} as never)),
-            }),
-            Layer.mock(SecretRequests.SecretRequests)({}),
-            Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-              namedProjectsRoot: "/projects",
-              isScratchProject: () => Effect.succeed(false),
-            }),
-            NodeCrypto.layer,
-            Layer.succeed(Scheduler.Scheduler, { register: () => Effect.void }),
-          ),
-        ),
-      );
-      yield* Effect.gen(function* () {
-        const service = yield* ScheduledTaskService.ScheduledTaskService;
-        const input = {
-          id: ScheduledTaskId.make("task:bot"),
-          title: "Review",
-          prompt: "Review open PRs",
-          enabled: true,
-          schedule: { type: "interval", everyMs: 60_000 },
-          projectId: ProjectId.make("project:test"),
-          workspaceStrategy: { type: "root" },
-          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
-          runtimeMode: "full-access",
-          interactionMode: "default",
-        } as const;
-        const saved = yield* service.upsert({ ...input, threadMode: "fresh_session", botId });
-        assert.equal(saved.task.botId, botId);
-        // An edit that omits the bot keeps it.
-        assert.equal(
-          (yield* service.upsert({ ...input, threadMode: "fresh_session" })).task.botId,
-          botId,
-        );
-
-        assert.equal((yield* service.runNow({ id: input.id })).threadId, home);
-        assert.deepEqual(yield* Ref.get(sends), [{ threadId: home, freshContext: true }]);
-        assert.equal((yield* Ref.get(homeRequests))[0]?.id, botId);
-        assert.deepEqual(yield* Ref.get(launches), []);
-
-        yield* service.upsert({ ...input, threadMode: "new_thread" });
-        yield* service.runNow({ id: input.id });
-        assert.equal((yield* Ref.get(launches))[0]?.botId, botId);
-        assert.equal((yield* Ref.get(homeRequests)).length, 1);
-
-        // Null clears the bot, so the task launches plain threads again.
-        const cleared = yield* service.upsert({ ...input, threadMode: "new_thread", botId: null });
-        assert.isUndefined(cleared.task.botId);
-        yield* service.runNow({ id: input.id });
-        assert.isUndefined((yield* Ref.get(launches))[1]?.botId);
-      }).pipe(Effect.provide(layer));
-    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect("a launch that fails because the project is gone records that reason", () =>

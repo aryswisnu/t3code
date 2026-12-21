@@ -51,7 +51,6 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as BotThreads from "../bots/BotThreads.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
@@ -264,7 +263,6 @@ interface ScheduledTaskRow {
   readonly last_run_error: string | null;
   readonly run_count: number;
   readonly gate_script: string | null;
-  readonly bot_id: string | null;
   readonly webhook_token: string | null;
   readonly webhook_secret: string | null;
 }
@@ -476,7 +474,6 @@ const decodeRow = Effect.fnUntraced(
       lastRunError: row.last_run_error,
       runCount: row.run_count,
       ...(row.gate_script === null ? {} : { gateScript: row.gate_script }),
-      ...(row.bot_id === null ? {} : { botId: row.bot_id }),
       ...(webhook === undefined ? {} : { webhook }),
     });
   },
@@ -541,7 +538,6 @@ export const layer = Layer.effect(
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
     const processRunner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
-    const botThreads = yield* Effect.serviceOption(BotThreads.BotThreads);
     // A folder that is not a Git repository, Scratch included, cannot hold a worktree.
     // Checked at fire time too: rows saved before this fallback, or whose folder has
     // since stopped being a repository, still carry a worktree strategy. Selected tracked
@@ -618,7 +614,6 @@ export const layer = Layer.effect(
         last_run_error,
         run_count,
         gate_script,
-        bot_id,
         webhook_token,
         webhook_secret
       FROM scheduled_tasks
@@ -662,7 +657,6 @@ export const layer = Layer.effect(
         last_run_error,
         run_count,
         gate_script,
-        bot_id,
         webhook_token,
         webhook_secret
       FROM scheduled_tasks
@@ -757,7 +751,6 @@ export const layer = Layer.effect(
           last_run_error,
           run_count,
           gate_script,
-          bot_id,
           webhook_token,
           webhook_secret
         )
@@ -784,7 +777,6 @@ export const layer = Layer.effect(
           ${task.lastRunError},
           ${task.runCount},
           ${task.gateScript ?? null},
-          ${task.botId ?? null},
           ${webhook.token},
           ${webhook.secret}
         WHERE ${requireExisting ? 0 : 1} = 1
@@ -809,7 +801,6 @@ export const layer = Layer.effect(
           runtime_mode = excluded.runtime_mode,
           interaction_mode = excluded.interaction_mode,
           gate_script = excluded.gate_script,
-          bot_id = excluded.bot_id,
           updated_at = excluded.updated_at,
           -- Keep a next_run_at that a finishing run moved during this save, unless
           -- another edit changed the schedule or enabled state meanwhile.
@@ -1361,68 +1352,44 @@ export const layer = Layer.effect(
               }),
             );
 
-        const homeBotId = threadMode === "new_thread" ? undefined : active.botId;
         // Capture defects and interrupts too so dispatch failures still reach markCompleted.
         const result =
-          homeBotId !== undefined
-            ? // A bot's continuing task runs in the bot's home chat, opened on first use.
-              yield* Effect.exit(
-                Effect.gen(function* () {
-                  if (Option.isNone(botThreads)) {
-                    return yield* taskError("Bots are unavailable.", { taskId: active.id });
-                  }
-                  const { threadId } = yield* botThreads.value.ensureHomeThread(
-                    {
-                      id: homeBotId,
-                      commandId: CommandId.make(`${commandId}:bot-home`),
+          active.threadId === null
+            ? yield* Effect.exit(
+                resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy).pipe(
+                  Effect.flatMap((workspaceStrategy) =>
+                    threadLaunch.launch({
+                      commandId,
+                      projectId: active.projectId,
+                      title: active.title,
+                      titleRenamed: true,
                       modelSelection: active.modelSelection,
                       runtimeMode: active.runtimeMode,
                       interactionMode: active.interactionMode,
-                    },
-                    { createdBy: active.createdBy, creationSource: active.creationSource },
-                  );
-                  const shell = yield* threadManagement.getThreadShell(threadId);
-                  yield* sendBound(threadId, shell?.projectId ?? active.projectId, 2);
-                  return threadId;
-                }),
+                      workspaceStrategy,
+                      initialMessage: {
+                        messageId,
+                        scheduledTaskId: active.id,
+                        text: prompt,
+                        attachments: [],
+                      },
+                      createdBy: active.createdBy,
+                      creationSource: active.creationSource,
+                    }),
+                  ),
+                  Effect.map((launched) => launched.threadId),
+                  Effect.tap((threadId) =>
+                    threadMode === "new_thread" ? Effect.void : bindThread(active, threadId),
+                  ),
+                ),
               )
-            : active.threadId === null
-              ? yield* Effect.exit(
-                  resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy).pipe(
-                    Effect.flatMap((workspaceStrategy) =>
-                      threadLaunch.launch({
-                        commandId,
-                        projectId: active.projectId,
-                        title: active.title,
-                        titleRenamed: true,
-                        modelSelection: active.modelSelection,
-                        runtimeMode: active.runtimeMode,
-                        interactionMode: active.interactionMode,
-                        workspaceStrategy,
-                        initialMessage: {
-                          messageId,
-                          scheduledTaskId: active.id,
-                          text: prompt,
-                          attachments: [],
-                        },
-                        createdBy: active.createdBy,
-                        creationSource: active.creationSource,
-                        ...(active.botId === undefined ? {} : { botId: active.botId }),
-                      }),
-                    ),
-                    Effect.map((launched) => launched.threadId),
-                    Effect.tap((threadId) =>
-                      threadMode === "new_thread" ? Effect.void : bindThread(active, threadId),
-                    ),
-                  ),
-                )
-              : yield* Effect.exit(
-                  // The stored selection only seeds fresh threads. A bound run
-                  // follows the thread's current provider, so it passes none.
-                  sendBound(ThreadId.make(active.threadId), active.projectId, 2).pipe(
-                    Effect.as(ThreadId.make(active.threadId)),
-                  ),
-                );
+            : yield* Effect.exit(
+                // The stored selection only seeds fresh threads. A bound run
+                // follows the thread's current provider, so it passes none.
+                sendBound(ThreadId.make(active.threadId), active.projectId, 2).pipe(
+                  Effect.as(ThreadId.make(active.threadId)),
+                ),
+              );
 
         const runSucceeded = result._tag === "Success";
         if (webhook !== undefined && runSucceeded) yield* Ref.set(webhook.dispatched, true);
@@ -1935,7 +1902,6 @@ export const layer = Layer.effect(
         yield* requireFutureOnce({ enabled: input.enabled, schedule }, now, id);
       const gateScript =
         input.gateScript === undefined ? existingTask?.gateScript : input.gateScript;
-      const botId = input.botId === undefined ? existingTask?.botId : input.botId;
       const task: ScheduledTask = {
         id,
         title: input.title,
@@ -1961,7 +1927,6 @@ export const layer = Layer.effect(
         lastRunError: existingTask?.lastRunError ?? null,
         runCount: existingTask?.runCount ?? 0,
         ...(gateScript == null ? {} : { gateScript }),
-        ...(botId == null ? {} : { botId }),
       };
       yield* saveTask(
         task,

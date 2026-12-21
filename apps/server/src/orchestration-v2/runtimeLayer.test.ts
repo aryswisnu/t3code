@@ -1,5 +1,6 @@
 import { FetchHttpClient } from "effect/http";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BotService from "../bots/BotService.ts";
 import * as BotThreads from "../bots/BotThreads.ts";
@@ -43,6 +44,8 @@ import {
   type OrchestrationV2Run,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2RuntimeRequest,
+  type ServerProvider,
+  BotId,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -5548,39 +5551,135 @@ it.layer(layerQueueResumeDisabledInstanceTest)(
   },
 );
 
-const layerBotThreadsTest = BotThreads.layer.pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(layerThreadLaunchBase, BotService.layer).pipe(
-      Layer.provideMerge(
-        Layer.mergeAll(
-          ProviderRegistry.layerEmpty,
-          layerTerminalManagerTest,
-          ServerSecretStore.layer,
-          layerServerEnvironmentTest,
-          layerCheckpointStoreTest,
-          layerGitWorkflowTest,
+const hermesInstanceId = ProviderInstanceId.make("hermes");
+
+// A ready Hermes provider that lists both profiles of the fake Hermes root below.
+const hermesProvider = (status: ServerProvider["status"]) =>
+  ({
+    instanceId: hermesInstanceId,
+    driver: ProviderDriverKind.make("hermes"),
+    displayName: "Hermes",
+    enabled: true,
+    installed: true,
+    version: "1.0.6",
+    status,
+    auth: { status: "unknown" },
+    checkedAt: "2026-12-21T00:00:00.000Z",
+    models: [
+      { slug: "default", name: "Hermes", isCustom: false, capabilities: null },
+      { slug: "release_bot", name: "Release Bot", isCustom: false, capabilities: null },
+    ],
+    slashCommands: [],
+    skills: [],
+  }) as unknown as ServerProvider;
+
+const hermesDriver = ProviderDriverKind.make("hermes");
+const hermesProviderInstance = {
+  ...providerInstance,
+  instanceId: hermesInstanceId,
+  driverKind: hermesDriver,
+  continuationIdentity: { driverKind: hermesDriver, continuationKey: "hermes:test" },
+  displayName: "Hermes test",
+  orchestrationAdapter: {
+    ...orchestrationAdapter,
+    instanceId: hermesInstanceId,
+    driver: hermesDriver,
+  },
+} satisfies ProviderInstance;
+
+const layerBotProviderInstanceRegistry = Layer.merge(
+  ModelManifest.layerTest,
+  Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
+    getInstance: (instanceId) =>
+      Effect.succeed(
+        [providerInstance, hermesProviderInstance].find(
+          (instance) => instanceId === instance.instanceId,
         ),
       ),
-      Layer.provideMerge(
-        Layer.mergeAll(
-          ServerSettings.layerTest({ defaultModelSelection: modelSelection }),
-          layerTestProviderInstanceRegistry,
-          layerPlatformTest,
-        ),
-      ),
-      Layer.provide(Layer.mergeAll(NodeCrypto.layer, NodeServices.layer, layerServerConfig)),
-    ),
-  ),
+    listInstances: Effect.succeed([providerInstance, hermesProviderInstance]),
+    listUnavailable: Effect.succeed([]),
+    streamChanges: Stream.empty,
+    subscribeChanges: Effect.never,
+  }),
 );
 
-it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("bots without the desktop", (it) => {
-  const botInput = {
-    slug: "release-bot",
-    name: "Release Bot",
-    avatar: "🚀",
-    color: "#7c3aed",
-    role: "You cut releases.",
-  };
+// The shared data plane, with a Hermes adapter for the bot tasks.
+const layerBotApplicationDataPlaneTest = Layer.mergeAll(
+  layerProjectionReplayTest,
+  layerBaseRuntime,
+).pipe(
+  Layer.provideMerge(layerProjectServiceTest),
+  Layer.provide(layerGitWorkflowTest),
+  Layer.provide(McpSessionRegistryTestkit.layer),
+  Layer.provide(McpProviderSessions.layer),
+  Layer.provideMerge(SqlitePersistence.layerMemory),
+  Layer.provide(layerCheckpointStoreTest),
+  Layer.provide(layerServerConfig),
+  Layer.provide(ServerSettings.layerTest()),
+  Layer.provide(layerBotProviderInstanceRegistry),
+  Layer.provide(layerPlatformTest),
+);
+
+const layerHermesRegistry = (status: ServerProvider["status"]) =>
+  Layer.effect(
+    ProviderRegistry.ProviderRegistry,
+    Effect.service(ProviderRegistry.ProviderRegistry).pipe(
+      Effect.map((empty) =>
+        ProviderRegistry.ProviderRegistry.of({
+          ...empty,
+          getProviders: Effect.succeed([hermesProvider(status)]),
+        }),
+      ),
+    ),
+  ).pipe(Layer.provide(ProviderRegistry.layerEmpty));
+
+// A fake Hermes root; the real ~/.hermes is never read.
+const layerHermesHome = Layer.effect(
+  HostProcess.Environment,
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-runtime-hermes-" });
+    yield* fs.writeFileString(path.join(root, "config.yaml"), "model: x\n");
+    yield* fs.makeDirectory(path.join(root, "profiles", "release_bot"), { recursive: true });
+    yield* fs.writeFileString(
+      path.join(root, "profiles", "release_bot", "profile.yaml"),
+      "ui_meta:\n  hermes-bots:\n    title: Release Bot\n",
+    );
+    return { HERMES_HOME: root };
+  }),
+).pipe(Layer.provide(NodeServices.layer));
+
+const layerBotThreadsTest = (status: ServerProvider["status"]) =>
+  BotThreads.layer.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(layerThreadLaunchBase, BotService.layer).pipe(
+        Layer.provideMerge(
+          Layer.mergeAll(
+            layerHermesRegistry(status),
+            layerHermesHome,
+            layerTerminalManagerTest,
+            ServerSecretStore.layer,
+            layerServerEnvironmentTest,
+            layerCheckpointStoreTest,
+            layerGitWorkflowTest,
+          ),
+        ),
+        Layer.provideMerge(
+          Layer.mergeAll(
+            ServerSettings.layerTest({ defaultModelSelection: modelSelection }),
+            layerBotProviderInstanceRegistry,
+            layerPlatformTest,
+          ),
+        ),
+        Layer.provide(Layer.mergeAll(NodeCrypto.layer, NodeServices.layer, layerServerConfig)),
+      ),
+    ),
+  );
+
+it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))("Hermes profile bots", (it) => {
+  const releaseBot = BotId.make("release_bot");
+  const hermesSelection = { instanceId: hermesInstanceId, model: "release_bot" };
   const createProject = (name: string) =>
     Effect.gen(function* () {
       const projects = yield* ProjectService.ProjectService;
@@ -5594,91 +5693,107 @@ it.layer(Layer.fresh(layerSharedApplicationDataPlaneTest))("bots without the des
       return projectId;
     });
 
-  it.effect("a new bot's home chat is a listed thread named after it, renamed with it", () =>
-    Effect.gen(function* () {
-      const botThreads = yield* BotThreads.BotThreads;
-      const threads = yield* ThreadManagementService.ThreadManagementService;
-      const projectId = yield* createProject("bot-home-project");
-      const { bot } = yield* botThreads.create(botInput);
-      assert.isNotNull(bot.homeThreadId);
-      const home = yield* threads.getThreadShell(bot.homeThreadId!);
-      assert.equal(home?.projectId, projectId);
-      assert.equal(home?.title, "🚀 Release Bot");
-      assert.equal(home?.lineage.botId, bot.id);
-      assert.isTrue(isListedThreadLineage(home!.lineage));
-      assert.deepStrictEqual(home?.modelSelection, modelSelection);
-
-      yield* botThreads.update({ id: bot.id, role: "You ship." });
-      assert.equal((yield* threads.getThreadShell(bot.homeThreadId!))?.title, "🚀 Release Bot");
-      yield* botThreads.update({ id: bot.id, name: "Shipper", avatar: "🛳" });
-      assert.equal((yield* threads.getThreadShell(bot.homeThreadId!))?.title, "🛳 Shipper");
-    }).pipe(Effect.provide(layerBotThreadsTest)),
-  );
-
-  it.effect("startup opens one home chat for each bot that has none", () =>
+  it.effect("startup opens a listed home chat on each profile, named after it, once", () =>
     Effect.gen(function* () {
       const bots = yield* BotService.BotService;
       const botThreads = yield* BotThreads.BotThreads;
-      yield* createProject("bot-startup-project");
-      const { bot } = yield* bots.create({ ...botInput, slug: "startup-bot" });
-      assert.isNull(bot.homeThreadId);
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const projectId = yield* createProject("bot-startup-project");
       yield* botThreads.ensureAllHomeThreads;
-      const homeThreadId = (yield* bots.find(bot.id))?.homeThreadId ?? null;
+      const homeThreadId = (yield* bots.find(releaseBot))?.homeThreadId ?? null;
       assert.isNotNull(homeThreadId);
+      const home = yield* threads.getThreadShell(homeThreadId!);
+      assert.equal(home?.projectId, projectId);
+      assert.equal(home?.title, "Release Bot");
+      assert.equal(home?.lineage.botId, releaseBot);
+      assert.isTrue(isListedThreadLineage(home!.lineage));
+      assert.deepStrictEqual(home?.modelSelection, hermesSelection);
+      assert.isNotNull((yield* bots.find(BotId.make("default")))?.homeThreadId ?? null);
+
       yield* botThreads.ensureAllHomeThreads;
-      assert.equal((yield* bots.find(bot.id))?.homeThreadId, homeThreadId);
-    }).pipe(Effect.provide(layerBotThreadsTest)),
+      assert.equal((yield* bots.find(releaseBot))?.homeThreadId, homeThreadId);
+    }).pipe(Effect.provide(layerBotThreadsTest("ready"))),
   );
 
-  it.effect("a client's plain @slug message runs the bot as a task of the caller's run", () =>
-    Effect.gen(function* () {
-      const botThreads = yield* BotThreads.BotThreads;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const projectId = yield* createProject("bot-mention-project");
-      const { bot } = yield* botThreads.create({ ...botInput, slug: "mention-bot" });
-      const callerId = ThreadId.make("bot-mention-caller");
-      yield* orchestrator.dispatch({
-        type: "thread.create",
-        createdBy: "user",
-        creationSource: "mobile",
-        commandId: CommandId.make(`${callerId}:create`),
-        threadId: callerId,
-        projectId,
-        title: "Caller",
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-      });
-      const send = (text: string, threadId: ThreadId, suffix: string) =>
-        botThreads.routeMessage({
-          type: "message.dispatch",
+  it.effect(
+    "a client's plain @slug message runs the profile on Hermes as a task of the caller's run",
+    () =>
+      Effect.gen(function* () {
+        const botThreads = yield* BotThreads.BotThreads;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const projectId = yield* createProject("bot-mention-project");
+        const { threadId: homeThreadId } = yield* botThreads.ensureHomeThread({
+          id: releaseBot,
+          commandId: CommandId.make("bot-mention-home"),
+        });
+        const callerId = ThreadId.make("bot-mention-caller");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
           createdBy: "user",
           creationSource: "mobile",
-          commandId: CommandId.make(`${threadId}:send:${suffix}`),
-          threadId,
-          messageId: MessageId.make(`${threadId}:message:${suffix}`),
-          text,
-          attachments: [],
-          dispatchMode: { type: "start_immediately" },
+          commandId: CommandId.make(`${callerId}:create`),
+          threadId: callerId,
+          projectId,
+          title: "Caller",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
         });
+        const send = (text: string, threadId: ThreadId, suffix: string) =>
+          botThreads.routeMessage({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "mobile",
+            commandId: CommandId.make(`${threadId}:send:${suffix}`),
+            threadId,
+            messageId: MessageId.make(`${threadId}:message:${suffix}`),
+            text,
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          });
 
-      assert.isNull(yield* send("@nobody ship it", callerId, "unknown"));
-      assert.isNull(yield* send("@mention-bot ship it", bot.homeThreadId!, "home"));
-      assert.isNotNull(yield* send("@mention-bot ship it", callerId, "mention"));
+        assert.isNull(yield* send("@nobody ship it", callerId, "unknown"));
+        assert.isNull(yield* send("@release-bot ship it", homeThreadId, "home"));
+        assert.isNotNull(yield* send("@release-bot ship it", callerId, "mention"));
 
-      const caller = yield* orchestrator.getThreadProjection(callerId);
-      const message = caller.messages.find(
-        (candidate) => candidate.id === MessageId.make(`${callerId}:message:mention`),
-      );
-      assert.match(message?.text ?? "", /^@mention-bot ship it\n\n/);
-      const task = caller.subagents.find((candidate) => candidate.prompt === "ship it");
-      assert.isDefined(task?.childThreadId);
-      const child = yield* orchestrator.getThreadShell(task!.childThreadId!);
-      assert.equal(child?.lineage.botId, bot.id);
-      assert.equal(child?.lineage.relationshipToParent, "subagent");
-      assert.isFalse(isListedThreadLineage(child!.lineage));
-    }).pipe(Effect.provide(layerBotThreadsTest)),
+        const caller = yield* orchestrator.getThreadProjection(callerId);
+        const message = caller.messages.find(
+          (candidate) => candidate.id === MessageId.make(`${callerId}:message:mention`),
+        );
+        assert.match(message?.text ?? "", /^@release-bot ship it\n\n/);
+        const task = caller.subagents.find((candidate) => candidate.prompt === "ship it");
+        assert.isDefined(task?.childThreadId);
+        const child = yield* orchestrator.getThreadShell(task!.childThreadId!);
+        assert.equal(child?.lineage.botId, releaseBot);
+        assert.equal(child?.lineage.relationshipToParent, "subagent");
+        assert.deepStrictEqual(child?.modelSelection, hermesSelection);
+        assert.isFalse(isListedThreadLineage(child!.lineage));
+      }).pipe(Effect.provide(layerBotThreadsTest("ready"))),
   );
 });
+
+it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))(
+  "Hermes profile bots without Hermes",
+  (it) => {
+    it.effect("opens no home chat while Hermes can't run", () =>
+      Effect.gen(function* () {
+        const bots = yield* BotService.BotService;
+        const botThreads = yield* BotThreads.BotThreads;
+        yield* ProjectService.ProjectService.pipe(
+          Effect.flatMap((projects) =>
+            projects.create({
+              commandId: CommandId.make("bot-no-hermes-project:project"),
+              projectId: ProjectId.make("bot-no-hermes-project"),
+              title: "bot-no-hermes-project",
+              workspaceRoot: "/tmp/bot-no-hermes-project",
+            }),
+          ),
+        );
+        yield* botThreads.ensureAllHomeThreads;
+        assert.isNull((yield* bots.find(BotId.make("release_bot")))?.homeThreadId ?? null);
+      }).pipe(Effect.provide(layerBotThreadsTest("error"))),
+    );
+  },
+);

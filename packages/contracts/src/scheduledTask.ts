@@ -1,7 +1,6 @@
 import * as Schema from "effect/Schema";
 
 import {
-  BotId,
   CommandId,
   ForwardCompatibleArray,
   IsoDateTime,
@@ -276,8 +275,6 @@ export const ScheduledTask = Schema.Struct({
   runCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** Shell command run before each scheduled run; the run starts only if it exits 0. */
   gateScript: Schema.optional(TrimmedNonEmptyString),
-  /** The bot that runs it: one-thread modes use the bot's home chat, new threads run as the bot. */
-  botId: Schema.optional(BotId),
   webhook: Schema.optional(ScheduledTaskWebhookEndpoint),
   /** Why the task cannot run regardless of `enabled`, such as a managed policy refusing webhooks. */
   blockedByPolicy: Schema.optionalKey(Schema.String),
@@ -318,8 +315,6 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   /** Omitted: keep the stored command, or none for a new task. Null clears it. */
   gateScript: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
-  /** Omitted: keep the stored bot, or none for a new task. Null clears it. */
-  botId: Schema.optional(Schema.NullOr(BotId)),
   createdBy: Schema.optional(OrchestrationV2Actor),
   creationSource: Schema.optional(OrchestrationV2CreationSource),
 });

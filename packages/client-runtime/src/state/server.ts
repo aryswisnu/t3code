@@ -1840,7 +1840,7 @@ export function createServerEnvironmentAtoms<R, E>(
   );
   const bumpMcpGateway = (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) =>
     Effect.sync(() => bumpMcpGatewayRevision(registry, environmentId));
-  // `bots.list` is a plain read, so each bot change bumps this to read the list again.
+  // `bots.list` is a plain read, so a new home chat bumps this to read the list again.
   const botsRevision = Atom.family((_environmentId: EnvironmentId) =>
     Atom.make(0).pipe(Atom.keepAlive),
   );
@@ -2224,10 +2224,6 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.botsList,
       refreshTrigger: ({ environmentId }) => botsRevision(environmentId),
     }),
-    botMemory: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:server:bot-memory",
-      tag: WS_METHODS.botsReadMemory,
-    }),
     scheduledTasksLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
@@ -2578,25 +2574,6 @@ export function createServerEnvironmentAtoms<R, E>(
     signalProcess: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:signal-process",
       tag: WS_METHODS.serverSignalProcess,
-    }),
-    createBot: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:bot:create",
-      tag: WS_METHODS.botsCreate,
-      onSuccess: ({ environmentId }, registry) => bumpBots(registry, environmentId),
-    }),
-    updateBot: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:bot:update",
-      tag: WS_METHODS.botsUpdate,
-      onSuccess: ({ environmentId }, registry) => bumpBots(registry, environmentId),
-    }),
-    deleteBot: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:bot:delete",
-      tag: WS_METHODS.botsDelete,
-      onSuccess: ({ environmentId }, registry) => bumpBots(registry, environmentId),
-    }),
-    writeBotMemory: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:bot:write-memory",
-      tag: WS_METHODS.botsWriteMemory,
     }),
     ensureBotHomeThread: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:bot:ensure-home-thread",

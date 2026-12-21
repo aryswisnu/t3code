@@ -3,44 +3,33 @@ import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
-  isProviderAvailable,
   MessageId,
-  resolveProjectProviderInstanceEnabled,
   type Bot,
-  type BotCreateInput,
   type BotEnsureHomeThreadInput,
   type BotEnsureHomeThreadResult,
   type BotMentionInput,
   type BotMentionResult,
-  type BotMutationResult,
-  type BotUpdateInput,
   type ModelSelection,
   type OrchestrationV2Actor,
   type NodeId,
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
   type OrchestrationV2ThreadShell,
-  type ProjectId,
   type RunId,
   type ServerProvider,
-  type ServerSettings,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
-import {
-  type LegacyProjectSettingsFields,
-  resolveProjectSettings,
-} from "@t3tools/shared/projectSettings";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 
 import type * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as ServerSettingsService from "../serverSettings.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as BotService from "./BotService.ts";
@@ -64,8 +53,6 @@ const FROM_SERVER: BotProvenance = { createdBy: "system", creationSource: "serve
 
 type MessageDispatch = Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
 
-const homeTitle = (bot: Pick<Bot, "avatar" | "name">) => `${bot.avatar} ${bot.name}`;
-
 /** A message that starts with `@slug`, then the task. Only a leading mention counts. */
 export const leadingBotMention = (
   text: string,
@@ -74,43 +61,31 @@ export const leadingBotMention = (
   return match === null ? null : { slug: match[1]!, text: match[2]! };
 };
 
-/**
- * A home chat's model: the project's default, then the app's, then the first model that can run.
- * A configured model whose provider has not reported yet counts, since providers report after start.
- */
-export const defaultHomeModel = (
-  settings: ServerSettings,
-  project: (LegacyProjectSettingsFields & { readonly id: ProjectId }) | null,
+/** The bot's Hermes profile on a ready Hermes provider that lists it; null when Hermes can't run it. */
+export const hermesSelection = (
   providers: ReadonlyArray<ServerProvider>,
+  bot: Pick<Bot, "id">,
 ): ModelSelection | null => {
-  const ready = providers.filter(
+  const hermes = providers.find(
     (provider) =>
+      provider.driver === "hermes" &&
       provider.enabled &&
       provider.installed &&
-      isProviderAvailable(provider) &&
-      provider.auth.status !== "unauthenticated" &&
-      resolveProjectProviderInstanceEnabled(settings, project?.id ?? null, provider.instanceId),
+      provider.status === "ready" &&
+      provider.models.some((model) => model.slug === bot.id),
   );
-  const configured = resolveProjectSettings(settings, project?.id ?? null, project).settings
-    .defaultModelSelection;
-  for (const selection of [configured, settings.defaultModelSelection]) {
-    if (!selection) continue;
-    const reported = providers.some((provider) => provider.instanceId === selection.instanceId);
-    const runs = ready.some(
-      (provider) =>
-        provider.instanceId === selection.instanceId &&
-        provider.models.find((model) => model.slug === selection.model)?.isLegacy !== true,
-    );
-    if (runs || !reported) return selection;
-  }
-  const models = ready.flatMap((provider) =>
-    provider.models
-      .filter((model) => model.isLegacy !== true)
-      .map((model) => ({ instanceId: provider.instanceId, model })),
-  );
-  const fallback = models.find(({ model }) => model.isDefault === true) ?? models[0];
-  return fallback ? { instanceId: fallback.instanceId, model: fallback.model.slug } : null;
+  return hermes === undefined ? null : { instanceId: hermes.instanceId, model: bot.id };
 };
+
+/** Hermes has reported, or never will: its first snapshot is a "warning" while it checks. */
+const hermesSettled = (providers: ReadonlyArray<ServerProvider>) =>
+  providers.every(
+    (provider) =>
+      provider.driver !== "hermes" || !provider.enabled || provider.status !== "warning",
+  );
+
+// Hermes' check starts Python, so at startup it can report after orchestration recovery.
+const HERMES_STARTUP_WAIT = "2 minutes";
 
 // Fields that make a send more than a plain message, so it keeps its own turn.
 const NON_PLAIN_SEND_FIELDS = [
@@ -137,14 +112,12 @@ const isPlainSend = (command: MessageDispatch) =>
   command.dispatchMode.type !== "defer_start" &&
   NON_PLAIN_SEND_FIELDS.every((field) => command[field] === undefined);
 
-/** The task an `@bot` mention starts: a child of the caller's run, with the caller's model and modes. */
+/** The task an `@bot` mention starts: a child of the caller's run on the bot's profile, in the caller's modes. */
 export const mentionTask = (input: {
   readonly mention: BotMentionInput;
-  readonly bot: Pick<Bot, "id" | "name" | "avatar">;
-  readonly caller: Pick<
-    OrchestrationV2ThreadShell,
-    "modelSelection" | "runtimeMode" | "interactionMode"
-  >;
+  readonly bot: Pick<Bot, "id" | "name">;
+  readonly modelSelection: ModelSelection;
+  readonly caller: Pick<OrchestrationV2ThreadShell, "runtimeMode" | "interactionMode">;
   readonly run: { readonly id: RunId; readonly rootNodeId: NodeId };
   readonly provenance?: BotProvenance;
 }) =>
@@ -156,8 +129,8 @@ export const mentionTask = (input: {
     parentRunId: input.run.id,
     parentNodeId: input.run.rootNodeId,
     task: input.mention.text,
-    title: homeTitle(input.bot),
-    modelSelection: input.caller.modelSelection,
+    title: input.bot.name,
+    modelSelection: input.modelSelection,
     runtimeMode: input.caller.runtimeMode,
     interactionMode: input.caller.interactionMode,
     completionWake: "always",
@@ -167,22 +140,18 @@ export const mentionTask = (input: {
 export class BotThreads extends Context.Service<
   BotThreads,
   {
-    /** The bot's home chat, launched in its home project (or the first project) when missing. */
+    /** The bot's home chat on its Hermes profile, launched in the first project when missing. */
     readonly ensureHomeThread: (
       input: BotEnsureHomeThreadInput,
       provenance?: BotProvenance,
     ) => Effect.Effect<BotEnsureHomeThreadResult, BotError>;
     /** Posts the text to the caller thread and runs the bot there as a delegated task. */
     readonly mention: (input: BotMentionInput) => Effect.Effect<BotMentionResult, BotError>;
-    /** Creates the bot with its home chat, so every client can reach it. */
-    readonly create: (input: BotCreateInput) => Effect.Effect<BotMutationResult, BotError>;
-    /** Updates the bot, keeps its home chat's title and opens a new one after a project move. */
-    readonly update: (input: BotUpdateInput) => Effect.Effect<BotMutationResult, BotError>;
-    /** Opens a home chat for every bot without one. */
+    /** Opens a home chat for every Hermes profile without one, when Hermes can run. */
     readonly ensureAllHomeThreads: Effect.Effect<void>;
     /**
      * Runs a plain `@slug task` message from any client as a mention of that bot. Null when the
-     * message is not one, so it takes its normal turn.
+     * message is not one, or Hermes can't run the bot, so it takes its normal turn.
      */
     readonly routeMessage: (
       command: MessageDispatch,
@@ -196,20 +165,27 @@ const make = Effect.gen(function* () {
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
-  const serverSettings = yield* ServerSettingsService.ServerSettingsService;
   // One home chat per bot, even when the desktop opens it while the server makes it.
   const homeLock = yield* Semaphore.make(1);
 
-  const homeProject = Effect.fn("BotThreads.homeProject")(function* (
-    homeProjectId: ProjectId | null,
-  ) {
-    if (homeProjectId !== null) return homeProjectId;
+  const firstProject = Effect.fn("BotThreads.firstProject")(function* () {
     const shells = yield* projects.listShells();
     const first = shells.find((project) => project.archivedAt == null);
     if (first === undefined) {
       return yield* new BotError({ message: "Add a project first: a bot's home chat needs one." });
     }
     return first.id;
+  });
+
+  const requireHermes = Effect.fn("BotThreads.requireHermes")(function* (bot: Bot) {
+    const selection = hermesSelection(yield* providerRegistry.getProviders, bot);
+    if (selection === null) {
+      return yield* new BotError({
+        message: `Hermes can't run @${bot.slug}. Install Hermes Agent and check it in Settings.`,
+        botId: bot.id,
+      });
+    }
+    return selection;
   });
 
   const openHomeThread = Effect.fn("BotThreads.ensureHomeThread")(function* (
@@ -224,15 +200,15 @@ const make = Effect.gen(function* () {
         return { bot, threadId: bot.homeThreadId, created: false };
       }
     }
-    const projectId = yield* homeProject(bot.homeProjectId);
+    const modelSelection = yield* requireHermes(bot);
     const { threadId } = yield* threadLaunch.launch({
       commandId: input.commandId,
-      projectId,
-      title: homeTitle(bot),
+      projectId: yield* firstProject(),
+      title: bot.name,
       titleRenamed: true,
-      modelSelection: input.modelSelection,
-      runtimeMode: input.runtimeMode ?? DEFAULT_RUNTIME_MODE,
-      interactionMode: input.interactionMode ?? DEFAULT_PROVIDER_INTERACTION_MODE,
+      modelSelection,
+      runtimeMode: DEFAULT_RUNTIME_MODE,
+      interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       workspaceStrategy: { type: "root" },
       botId: bot.id,
       ...provenance,
@@ -248,73 +224,43 @@ const make = Effect.gen(function* () {
       .withPermits(1)(openHomeThread(input, provenance))
       .pipe(Effect.mapError(failWith("Could not open the bot's home chat.", input.id)));
 
-  const ensureDefaultHomeThread = Effect.fn("BotThreads.ensureDefaultHomeThread")(function* (
-    bot: Bot,
-    commandId: CommandId,
-  ) {
-    const projectId = yield* homeProject(bot.homeProjectId);
-    const project = Option.getOrNull(yield* projects.getShell(projectId));
-    const modelSelection = defaultHomeModel(
-      yield* serverSettings.getSettings,
-      project,
-      yield* providerRegistry.getProviders,
-    );
-    if (modelSelection === null) {
-      return yield* new BotError({
-        message: "Set up a provider first: the home chat needs a model.",
-        botId: bot.id,
-      });
-    }
-    return yield* ensureHomeThread({ id: bot.id, commandId, modelSelection }, FROM_SERVER);
-  });
-
-  // A bot without a home chat still works from the desktop, which opens one on demand.
-  const withHomeThread = (bot: Bot, commandId: CommandId) =>
-    ensureDefaultHomeThread(bot, commandId).pipe(
-      Effect.map((result) => result.bot),
-      Effect.catch((error) =>
-        Effect.logWarning("Could not open a bot's home chat", {
-          botId: bot.id,
-          detail: error.message,
-        }).pipe(Effect.as(bot)),
-      ),
-    );
-
-  const create = Effect.fn("BotThreads.create")(function* (input: BotCreateInput) {
-    const { bot } = yield* bots.create(input);
-    return { bot: yield* withHomeThread(bot, CommandId.make(`bot-home:${bot.id}`)) };
-  });
-
-  const update = Effect.fn("BotThreads.update")(function* (input: BotUpdateInput) {
-    const before = yield* bots.find(input.id);
-    const { bot } = yield* bots.update(input);
-    if (bot.homeThreadId === null) {
-      return {
-        bot: yield* withHomeThread(bot, CommandId.make(`bot-home:${bot.id}:${bot.updatedAt}`)),
-      };
-    }
-    if (before !== null && homeTitle(before) !== homeTitle(bot)) {
-      yield* threads
-        .dispatch({
-          type: "thread.metadata.update",
-          commandId: CommandId.make(`bot-title:${bot.id}:${bot.updatedAt}`),
-          threadId: bot.homeThreadId,
-          title: homeTitle(bot),
-        })
-        .pipe(Effect.mapError(failWith("Could not rename the bot's home chat.", bot.id)));
-    }
-    return { bot };
-  });
-
-  const ensureAllHomeThreads = bots.list().pipe(
-    Effect.flatMap(({ bots: all }) =>
-      Effect.forEach(
-        all,
-        (bot) =>
-          withHomeThread(bot, CommandId.make(`bot-home:${bot.id}:${bot.homeThreadId ?? "none"}`)),
-        { discard: true },
+  const settledProviders = providerRegistry.getProviders.pipe(
+    Effect.filterOrElse(hermesSettled, () =>
+      providerRegistry.streamChanges.pipe(
+        Stream.filter(hermesSettled),
+        Stream.runHead,
+        Effect.timeoutOption(HERMES_STARTUP_WAIT),
+        Effect.map(Option.flatten),
+        Effect.flatMap(
+          Option.match({ onNone: () => providerRegistry.getProviders, onSome: Effect.succeed }),
+        ),
       ),
     ),
+  );
+
+  const ensureAllHomeThreads = Effect.gen(function* () {
+    const providers = yield* settledProviders;
+    const { bots: all } = yield* bots.list();
+    yield* Effect.forEach(
+      all.filter((bot) => hermesSelection(providers, bot) !== null),
+      (bot) =>
+        ensureHomeThread(
+          {
+            id: bot.id,
+            commandId: CommandId.make(`bot-home:${bot.id}:${bot.homeThreadId ?? "none"}`),
+          },
+          FROM_SERVER,
+        ).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Could not open a bot's home chat", {
+              botId: bot.id,
+              detail: error.message,
+            }),
+          ),
+        ),
+      { discard: true },
+    );
+  }).pipe(
     Effect.catch((error) =>
       Effect.logWarning("Could not list bots to open their home chats", { detail: error.message }),
     ),
@@ -324,6 +270,7 @@ const make = Effect.gen(function* () {
   /** Posts the message to the caller thread, then starts the bot under the run it joins. */
   const runMention = Effect.fn("BotThreads.runMention")(function* (input: {
     readonly bot: Bot;
+    readonly modelSelection: ModelSelection;
     readonly caller: OrchestrationV2ThreadShell;
     readonly mention: BotMentionInput;
     readonly message: {
@@ -363,6 +310,7 @@ const make = Effect.gen(function* () {
       mentionTask({
         mention,
         bot,
+        modelSelection: input.modelSelection,
         caller,
         run: { id: run.id, rootNodeId: run.rootNodeId },
         provenance,
@@ -374,12 +322,14 @@ const make = Effect.gen(function* () {
     function* (input: BotMentionInput) {
       const bot = yield* bots.findBySlug(input.slug);
       if (bot === null) return yield* new BotError({ message: `No bot is named @${input.slug}.` });
+      const modelSelection = yield* requireHermes(bot);
       const caller = yield* threads.getThreadShell(input.threadId);
       if (caller === null || caller.deletedAt !== null) {
         return yield* new BotError({ message: "The thread is no longer available." });
       }
       yield* runMention({
         bot,
+        modelSelection,
         caller,
         mention: input,
         message: {
@@ -403,6 +353,8 @@ const make = Effect.gen(function* () {
       if (parsed === null) return null;
       const bot = yield* bots.findBySlug(parsed.slug);
       if (bot === null) return null;
+      const modelSelection = hermesSelection(yield* providerRegistry.getProviders, bot);
+      if (modelSelection === null) return null;
       const caller = yield* threads.getThreadShell(command.threadId);
       // In a bot's own chats the mention is plain text to that bot.
       if (caller === null || caller.deletedAt !== null || caller.lineage.botId === bot.id) {
@@ -410,6 +362,7 @@ const make = Effect.gen(function* () {
       }
       return yield* runMention({
         bot,
+        modelSelection,
         caller,
         mention: {
           commandId: CommandId.make(`${command.commandId}:bot-task`),
@@ -434,8 +387,6 @@ const make = Effect.gen(function* () {
   return BotThreads.of({
     ensureHomeThread,
     mention,
-    create,
-    update,
     ensureAllHomeThreads,
     routeMessage,
   });

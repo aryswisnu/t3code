@@ -3219,11 +3219,6 @@ export const layerWsRpc = (
           workflowDefinitions.save(input.name, input.source),
         [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
         [WS_METHODS.botsList]: (_input) => bots.list(),
-        [WS_METHODS.botsCreate]: (input) => botThreads.create(input),
-        [WS_METHODS.botsUpdate]: (input) => botThreads.update(input),
-        [WS_METHODS.botsDelete]: (input) => bots.delete(input.id),
-        [WS_METHODS.botsReadMemory]: (input) => bots.readMemory(input.id),
-        [WS_METHODS.botsWriteMemory]: (input) => bots.writeMemory(input.id, input.text),
         [WS_METHODS.botsEnsureHomeThread]: (input) => botThreads.ensureHomeThread(input),
         [WS_METHODS.botsMention]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(

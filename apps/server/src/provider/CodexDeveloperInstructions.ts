@@ -62,29 +62,3 @@ export function buildCodexAdditionalContext(
     ...(tools ? { t3_code_tools: { kind: "application", value: tools } } : {}),
   };
 }
-
-/** A bot's persona as numbered entries, each within Codex's per-value cap. */
-export function buildCodexBotContext(
-  instructions: string,
-): Record<string, V2TurnStartParams__AdditionalContextEntry> {
-  const chunks: Array<string> = [];
-  let current = "";
-  let currentBytes = 0;
-  for (const char of instructions) {
-    const bytes = Buffer.byteLength(char, "utf8");
-    if (currentBytes + bytes > CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES) {
-      chunks.push(current);
-      current = "";
-      currentBytes = 0;
-    }
-    current += char;
-    currentBytes += bytes;
-  }
-  if (current !== "") chunks.push(current);
-  return Object.fromEntries(
-    chunks.map((value, index) => [
-      `t3_code_bot_${String(index + 1).padStart(2, "0")}`,
-      { kind: "application" as const, value },
-    ]),
-  );
-}
