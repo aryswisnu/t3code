@@ -172,3 +172,44 @@ export const readHermesSessions = Effect.fn("readHermesSessions")(function* (
     catch: (cause) => new HermesStateReadError({ stateDb, cause }),
   });
 });
+
+// The bound id and the compression continuations Hermes rotated to after it.
+const SESSION_CWD_SQL = `
+  WITH RECURSIVE chain(id, depth) AS (
+    SELECT ?, 0
+    UNION ALL
+    SELECT child.id, chain.depth + 1
+    FROM chain
+    JOIN sessions parent ON parent.id = chain.id AND parent.end_reason = 'compression'
+    JOIN sessions child ON child.parent_session_id = parent.id
+    WHERE chain.depth < 1000
+      AND ${jsonField("child.model_config", "_branched_from")} IS NULL
+      AND ${jsonField("child.model_config", "_delegate_from")} IS NULL
+      AND ${jsonField("child.model_config", "_reset_from")} IS NULL
+  )
+  SELECT s.cwd FROM chain JOIN sessions s ON s.id = chain.id
+  WHERE TRIM(COALESCE(s.cwd, '')) <> ''
+  ORDER BY chain.depth DESC LIMIT 1
+`;
+
+/** The workspace a Hermes session last ran in: its latest lineage segment's `cwd`, if any. */
+export const readHermesSessionCwd = Effect.fn("readHermesSessionCwd")(function* (
+  stateDb: string,
+  sessionId: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  if (!(yield* fs.exists(stateDb).pipe(Effect.orElseSucceed(() => false)))) return null;
+  return yield* Effect.try({
+    try: () => {
+      const db = new NodeSqlite.DatabaseSync(stateDb, { readOnly: true });
+      try {
+        db.exec("PRAGMA busy_timeout = 1000");
+        const row = db.prepare(SESSION_CWD_SQL).get(sessionId);
+        return typeof row?.cwd === "string" ? row.cwd.trim() : null;
+      } finally {
+        db.close();
+      }
+    },
+    catch: (cause) => new HermesStateReadError({ stateDb, cause }),
+  });
+});

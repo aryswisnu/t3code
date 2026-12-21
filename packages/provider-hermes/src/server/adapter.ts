@@ -20,14 +20,15 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSelfInvocation, type SelfInvocation } from "@t3tools/shared/nodeRuntime";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import type * as FileSystem from "effect/FileSystem";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import type * as Path from "effect/Path";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as EffectAcpErrors from "effect-acp/errors";
 
-import { HERMES_DEFAULT_PROFILE } from "../profiles.ts";
+import { HERMES_DEFAULT_PROFILE, hermesRoot } from "../profiles.ts";
+import { hermesProfileHome, readHermesSessionCwd } from "../sessions.ts";
 import { HermesSettings } from "../settings.ts";
 
 const HERMES_PROVIDER = ProviderDriverKind.make("hermes");
@@ -60,7 +61,42 @@ export interface HermesAdapterV2Options {
   readonly nativeLogging?: Parameters<typeof makeAcpAdapterV2>[0]["nativeLogging"];
 }
 
-function makeHermesAcpAdapterFlavor(options: HermesAdapterV2Options): AcpAdapterV2Flavor {
+interface HermesHost {
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly path: Path.Path;
+  readonly homeDirectory: string;
+}
+
+// Hermes' session/load rewrites the session's cwd, so a resumed session keeps the workspace it has.
+const resumeCwd = Effect.fn("HermesAdapterV2.resumeCwd")(
+  function* (
+    host: HermesHost,
+    environment: NodeJS.ProcessEnv,
+    profile: string,
+    sessionId: string,
+    fallback: string,
+  ) {
+    const home = yield* hermesProfileHome(
+      yield* hermesRoot(environment, host.homeDirectory),
+      profile,
+    );
+    const stored = yield* readHermesSessionCwd(host.path.join(home, "state.db"), sessionId);
+    if (!stored) return fallback;
+    const info = yield* host.fileSystem.stat(stored);
+    return info.type === "Directory" ? stored : fallback;
+  },
+  (effect, host, _environment, _profile, _sessionId, fallback) =>
+    effect.pipe(
+      Effect.orElseSucceed(() => fallback),
+      Effect.provideService(FileSystem.FileSystem, host.fileSystem),
+      Effect.provideService(Path.Path, host.path),
+    ),
+);
+
+function makeHermesAcpAdapterFlavor(
+  options: HermesAdapterV2Options,
+  host: HermesHost,
+): AcpAdapterV2Flavor {
   const runtimeProfiles = new WeakMap<AcpSessionRuntime.AcpSessionRuntime["Service"], string>();
   return {
     driver: HERMES_PROVIDER,
@@ -74,15 +110,21 @@ function makeHermesAcpAdapterFlavor(options: HermesAdapterV2Options): AcpAdapter
         ...runtimeOptions
       } = input;
       const profile = hermesProfileFor(modelSelection);
-      return Layer.build(
-        AcpSessionRuntime.layer({
-          ...runtimeOptions,
-          spawn: hermesAcpSpawnInput(options.settings, profile, input.cwd, {
-            ...options.environment,
-            ...processEnvironment,
-          }),
-        }),
+      const environment = { ...options.environment, ...processEnvironment };
+      return (
+        input.resumeSessionId === undefined
+          ? Effect.succeed(input.cwd)
+          : resumeCwd(host, environment, profile, input.resumeSessionId, input.cwd)
       ).pipe(
+        Effect.flatMap((cwd) =>
+          Layer.build(
+            AcpSessionRuntime.layer({
+              ...runtimeOptions,
+              cwd,
+              spawn: hermesAcpSpawnInput(options.settings, profile, cwd, environment),
+            }),
+          ),
+        ),
         Effect.flatMap((context) =>
           Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(Effect.provide(context)),
         ),
@@ -107,9 +149,14 @@ function makeHermesAcpAdapterFlavor(options: HermesAdapterV2Options): AcpAdapter
 export const makeHermesAdapterV2 = Effect.fn("makeHermesAdapterV2")(function* (
   options: HermesAdapterV2Options,
 ) {
+  const host: HermesHost = {
+    fileSystem: yield* FileSystem.FileSystem,
+    path: yield* Path.Path,
+    homeDirectory: yield* HostProcess.HomeDirectory,
+  };
   return yield* makeAcpAdapterV2({
     instanceId: options.instanceId,
-    flavor: makeHermesAcpAdapterFlavor(options),
+    flavor: makeHermesAcpAdapterFlavor(options, host),
     selfInvocation: options.selfInvocation,
     ...(options.nativeLogging === undefined ? {} : { nativeLogging: options.nativeLogging }),
   });
