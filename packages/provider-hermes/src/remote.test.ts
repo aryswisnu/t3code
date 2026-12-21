@@ -11,13 +11,14 @@ import * as NodeSqlite from "node:sqlite";
 import { readHermesProfiles } from "./profiles.ts";
 import {
   readRemoteHermesAvatar,
+  readRemoteHermesMessagesSince,
   readRemoteHermesProfiles,
   readRemoteHermesSessions,
   readRemoteHermesWorkspace,
 } from "./remote.ts";
 import { hermesAcpSpawnInput } from "./server/adapter.ts";
 import { checkHermesProviderStatus } from "./server/status.ts";
-import { hermesProfileHome, readHermesSessions } from "./sessions.ts";
+import { hermesProfileHome, readHermesMessagesSince, readHermesSessions } from "./sessions.ts";
 
 // Stands in for OpenSSH: logs its argv, then runs the remote command with `sh -c` under a fake
 // remote HOME, in its own session as a signal to ssh never reaches the remote. When killed it
@@ -77,7 +78,9 @@ const makeStateDb = (file: string, workspace: string) =>
       );
       CREATE TABLE messages (
         id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL,
-        content TEXT, timestamp REAL NOT NULL
+        content TEXT, timestamp REAL NOT NULL, reasoning TEXT, reasoning_content TEXT,
+        active INTEGER NOT NULL DEFAULT 1, compacted INTEGER NOT NULL DEFAULT 0,
+        _compressed_summary INTEGER NOT NULL DEFAULT 0, display_identity BLOB, message_uid TEXT
       );
     `);
     const insert = db.prepare(
@@ -93,6 +96,9 @@ const makeStateDb = (file: string, workspace: string) =>
     );
     message.run("tip one", "user", "later question", 160);
     message.run("it's root", "user", "  first\n question  ", 110);
+    db.prepare(
+      "INSERT INTO messages (session_id, role, content, timestamp, reasoning) VALUES (?, ?, ?, ?, ?)",
+    ).run("tip one", "assistant", "later answer", 160, "weighing it");
     db.close();
   });
 
@@ -220,6 +226,43 @@ describe("remote Hermes over ssh", () => {
         local.filter((session) => session.id === "tip one"),
       );
       assert.deepStrictEqual(yield* readRemoteHermesSessions(remote, "default"), []);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("reads a session's new messages as a local read of the remote state.db does", () =>
+    Effect.gen(function* () {
+      const { root, remote, sshCalls } = yield* setUp;
+      const path = yield* Path.Path;
+      const stateDb = path.join(yield* hermesProfileHome(root, "cto-assistant"), "state.db");
+      const cursor = { afterId: 1, afterTimestamp: 0 };
+      const since = yield* readRemoteHermesMessagesSince(
+        remote,
+        "cto-assistant",
+        "it's root",
+        cursor,
+      );
+      assert.deepStrictEqual(
+        since.messages.map(({ key, role, text }) => [key, role, text]),
+        [
+          ["2", "user", "first\n question"],
+          ["3-reasoning", "reasoning", "weighing it"],
+          ["3", "assistant", "later answer"],
+        ],
+      );
+      assert.strictEqual(since.maxId, 3);
+      assert.deepStrictEqual(since, yield* readHermesMessagesSince(stateDb, "it's root", cursor));
+      assert.deepStrictEqual(
+        yield* readRemoteHermesMessagesSince(remote, "cto-assistant", "it's root", {
+          afterId: null,
+          afterTimestamp: 120,
+        }).pipe(Effect.map(({ messages }) => messages.map(({ key }) => key))),
+        ["1", "3-reasoning", "3"],
+      );
+      assert.deepStrictEqual(
+        yield* readRemoteHermesMessagesSince(remote, "default", "it's root", cursor),
+        { maxId: null, messages: [] },
+      );
+      assert.strictEqual((yield* sshCalls).length, 3);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 

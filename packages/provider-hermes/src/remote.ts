@@ -11,7 +11,15 @@ import {
   hermesAvatar,
   hermesProfileFromYaml,
 } from "./profiles.ts";
-import { foldHermesSessions, HERMES_SESSION_CWD_SQL, HERMES_STATE_QUERIES } from "./sessions.ts";
+import {
+  foldHermesMessages,
+  foldHermesSessions,
+  HERMES_MESSAGES_QUERIES,
+  HERMES_SESSION_CWD_SQL,
+  HERMES_STATE_QUERIES,
+  type HermesMessagesCursor,
+  hermesMessagesParams,
+} from "./sessions.ts";
 
 /** Hermes on another machine, reached with the system `ssh` and its config, keys and agent. */
 export interface HermesRemote {
@@ -165,8 +173,27 @@ def workspace(request):
             db.close()
     return {"cwd": cwd if cwd and os.path.isdir(cwd) else None}
 
+def messages_since(request):
+    db = connect(request["profile"])
+    if db is None:
+        return {"maxId": None, "rows": []}
+    try:
+        max_id = db.execute(request["maxIdSql"], [request["sessionId"]]).fetchone()["max_id"]
+        if max_id is None:
+            return {"maxId": None, "rows": []}
+        params = [max_id if value == "$maxId" else value for value in request["messagesParams"]]
+        return {"maxId": max_id, "rows": [dict(row) for row in db.execute(request["messagesSql"], params)]}
+    finally:
+        db.close()
+
 def main(request):
-    ops = {"profiles": profiles, "sessions": sessions, "workspace": workspace, "avatar": avatar}
+    ops = {
+        "profiles": profiles,
+        "sessions": sessions,
+        "workspace": workspace,
+        "avatar": avatar,
+        "messagesSince": messages_since,
+    }
     result = ops[request["op"]](request)
     json.dump({"home": os.path.expanduser("~"), "result": result}, sys.stdout)
 `;
@@ -335,4 +362,40 @@ export const readRemoteHermesWorkspace = Effect.fn("readRemoteHermesWorkspace")(
     cwdSql: HERMES_SESSION_CWD_SQL,
   }).pipe(Effect.flatMap(decodeWith(remote, decodeWorkspaceOutput)));
   return result.cwd ?? home;
+});
+
+const decodeMessagesOutput = Schema.decodeEffect(
+  helperOutput(
+    Schema.Struct({
+      maxId: Schema.NullOr(Schema.Number),
+      rows: Schema.Array(
+        Schema.Struct({
+          id: Schema.Number,
+          role: Schema.String,
+          content: Schema.NullOr(Schema.String),
+          reasoning_content: Schema.NullOr(Schema.String),
+          reasoning: Schema.NullOr(Schema.String),
+          timestamp: Schema.Number,
+        }),
+      ),
+    }),
+  ),
+);
+
+/** `readHermesMessagesSince` on the remote state.db, in one ssh round trip. */
+export const readRemoteHermesMessagesSince = Effect.fn("readRemoteHermesMessagesSince")(function* (
+  remote: HermesRemote,
+  profile: string,
+  sessionId: string,
+  cursor: HermesMessagesCursor,
+) {
+  const { result } = yield* runHelper(remote, {
+    op: "messagesSince",
+    profile,
+    sessionId,
+    maxIdSql: HERMES_MESSAGES_QUERIES.maxId,
+    messagesSql: HERMES_MESSAGES_QUERIES.messages,
+    messagesParams: hermesMessagesParams(sessionId, cursor, "$maxId"),
+  }).pipe(Effect.flatMap(decodeWith(remote, decodeMessagesOutput)));
+  return foldHermesMessages(result);
 });

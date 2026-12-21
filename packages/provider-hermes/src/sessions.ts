@@ -317,11 +317,11 @@ export const HERMES_MESSAGES_QUERIES = {
   messages: MESSAGES_SINCE_SQL,
 } as const;
 
-/** The parameters of {@link HERMES_MESSAGES_QUERIES}' message query. */
+/** The parameters of {@link HERMES_MESSAGES_QUERIES}' message query; the remote helper fills in `$maxId`. */
 export const hermesMessagesParams = (
   sessionId: string,
   cursor: HermesMessagesCursor,
-  maxId: number,
+  maxId: number | "$maxId",
 ) => [sessionId, cursor.afterId ?? 0, maxId, cursor.afterId === null ? cursor.afterTimestamp : 0];
 
 interface MessageRow {
