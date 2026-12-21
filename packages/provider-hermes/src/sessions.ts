@@ -18,6 +18,8 @@ export interface HermesSession {
   /** Epoch seconds. */
   readonly lastActiveAt: number;
   readonly messageCount: number;
+  /** The bot's main chat: the session titled exactly "Bot Chat", listed though Hermes hides it. */
+  readonly isMain: boolean;
 }
 
 export class HermesStateReadError extends Schema.TaggedError<HermesStateReadError>()(
@@ -47,10 +49,24 @@ const jsonField = (column: string, field: string) =>
 // default list leaves out unless `sessions.show_subagents` is on.
 const HIDDEN_SOURCES = ["cron", "webhook", "push", "kanban", "tool", "oneshot", "subagent"];
 
+// Hermes Bot Mode's canonical chat: UNIQUE(title) makes (profile, "Bot Chat") the bot's one
+// main chat (persistence/sqlite/conversation/_store/titles.py `get_session_by_title`).
+const BOT_CHAT_TITLE = "Bot Chat";
+
+// persistence/_state/common.py: an archived Bot Chat whose tip ended this way is still resumable.
+const RECOVERABLE_END_REASONS = [
+  "agent_close",
+  "ws_orphan_reap",
+  "superseded_by_resume",
+  "startup_orphan_reap",
+];
+
 // persistence/sqlite/conversation: roots and branch/reset children are listed; a compression
-// continuation is folded into its root's lineage, whose tip the row shows.
+// continuation is folded into its root's lineage, whose tip the row shows. The Bot Chat is stored
+// hidden, so it is a head of its own.
 const LINEAGES_SQL = `
   WITH RECURSIVE
+  main AS (SELECT id FROM sessions WHERE title = ? ORDER BY rowid LIMIT 1),
   heads AS (
     SELECT s.id FROM sessions s
     WHERE s.source NOT IN (${HIDDEN_SOURCES.map(() => "?").join(", ")})
@@ -60,6 +76,8 @@ const LINEAGES_SQL = `
         OR ${jsonField("s.model_config", "_branched_from")} IS NOT NULL
         OR ${jsonField("s.model_config", "_reset_from")} IS NOT NULL)
       AND ${jsonField("s.model_config", "_delegate_from")} IS NULL
+    UNION
+    SELECT id FROM main
   ),
   chain(root_id, id, depth) AS (
     SELECT id, id, 0 FROM heads
@@ -75,6 +93,7 @@ const LINEAGES_SQL = `
       AND COALESCE(child.source, '') <> 'tool'
   )
   SELECT chain.root_id, s.id, s.source, s.created_source, s.title, s.message_count,
+    (chain.root_id IN (SELECT id FROM main)) AS is_main, s.archived, s.auto_archived, s.end_reason,
     MAX(
       COALESCE(s.last_activity_at, 0),
       COALESCE((SELECT MAX(m.timestamp) FROM messages m WHERE m.session_id = s.id), 0),
@@ -91,6 +110,10 @@ interface SegmentRow {
   readonly created_source: string | null;
   readonly title: string | null;
   readonly message_count: number | null;
+  readonly is_main: number;
+  readonly archived: number;
+  readonly auto_archived: number;
+  readonly end_reason: string | null;
   readonly last_active: number;
 }
 
@@ -125,7 +148,7 @@ export interface HermesStateRows {
  * messages of the segment ids it returned, passed as one JSON array.
  */
 export const HERMES_STATE_QUERIES = {
-  segments: { sql: LINEAGES_SQL, params: HIDDEN_SOURCES },
+  segments: { sql: LINEAGES_SQL, params: [BOT_CHAT_TITLE, ...HIDDEN_SOURCES] },
   firstUserMessages: { sql: FIRST_USER_MESSAGES_SQL },
 } as const;
 
@@ -169,10 +192,16 @@ export const foldHermesSessions = (
       ? null
       : first.content.replace(/\s+/g, " ").trim().slice(0, TITLE_PREVIEW_LENGTH);
   };
+  // titles.py `bot_chat_title_released`: deliberately archived, it no longer holds the name.
+  const released = (segments: ReadonlyArray<SegmentRow>) =>
+    segments[0]!.archived === 1 &&
+    segments[0]!.auto_archived !== 1 &&
+    !RECOVERABLE_END_REASONS.includes(segments.at(-1)!.end_reason ?? "");
   const sessions = [...lineages.values()]
     .filter(
       (segments) =>
         segments.some((segment) => (segment.message_count ?? 0) > 0) &&
+        !(segments[0]!.is_main === 1 && released(segments)) &&
         (options.id === undefined || segments.some((segment) => segment.id === options.id)),
     )
     .map((segments): HermesSession => {
@@ -186,9 +215,10 @@ export const foldHermesSessions = (
         source: root.source === "local" ? (root.created_source ?? root.source) : root.source,
         lastActiveAt: tip.last_active,
         messageCount: tip.message_count ?? 0,
+        isMain: root.is_main === 1,
       };
     })
-    .toSorted((a, b) => b.lastActiveAt - a.lastActiveAt)
+    .toSorted((a, b) => Number(b.isMain) - Number(a.isMain) || b.lastActiveAt - a.lastActiveAt)
     .slice(0, options.limit);
   return sessions.map((session) =>
     session.title === null ? { ...session, title: firstUserMessage(session.lineageIds) } : session,

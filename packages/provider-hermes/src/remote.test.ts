@@ -74,7 +74,8 @@ const makeStateDb = (file: string, workspace: string) =>
         id TEXT PRIMARY KEY, source TEXT NOT NULL, created_source TEXT, model_config TEXT,
         parent_session_id TEXT, started_at REAL NOT NULL, end_reason TEXT,
         message_count INTEGER DEFAULT 0, title TEXT, last_activity_at REAL, cwd TEXT,
-        archived INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0
+        archived INTEGER NOT NULL DEFAULT 0, auto_archived INTEGER NOT NULL DEFAULT 0,
+        hidden INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE messages (
         id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL,
@@ -91,6 +92,10 @@ const makeStateDb = (file: string, workspace: string) =>
     insert.run("tip one", "cli", "it's root", 150, null, 6, null, null);
     insert.run("titled", "telegram", null, 300, null, 2, "Groceries", "/gone/folder");
     insert.run("cron", "cron", null, 400, null, 2, "Nightly", null);
+    insert.run("bot chat", "local", null, 50, "compression", 8, "Bot Chat", null);
+    insert.run("bot chat tip", "local", "bot chat", 60, null, 3, null, null);
+    insert.run("inbox", "local", null, 500, null, 2, "Agent Inbox", null);
+    db.exec("UPDATE sessions SET hidden = 1 WHERE id IN ('bot chat', 'bot chat tip', 'inbox')");
     const message = db.prepare(
       "INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)",
     );
@@ -201,12 +206,22 @@ describe("remote Hermes over ssh", () => {
       const sessions = yield* readRemoteHermesSessions(remote, "cto-assistant");
       assert.deepStrictEqual(sessions, [
         {
+          id: "bot chat tip",
+          lineageIds: ["bot chat", "bot chat tip"],
+          title: "Bot Chat",
+          source: "local",
+          lastActiveAt: 60,
+          messageCount: 3,
+          isMain: true,
+        },
+        {
           id: "titled",
           lineageIds: ["titled"],
           title: "Groceries",
           source: "telegram",
           lastActiveAt: 300,
           messageCount: 2,
+          isMain: false,
         },
         {
           id: "tip one",
@@ -215,6 +230,7 @@ describe("remote Hermes over ssh", () => {
           source: "cli",
           lastActiveAt: 160,
           messageCount: 6,
+          isMain: false,
         },
       ]);
       const local = yield* readHermesSessions(

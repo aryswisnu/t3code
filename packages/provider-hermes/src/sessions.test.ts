@@ -20,6 +20,7 @@ interface Row {
   readonly title?: string | null;
   readonly last_activity_at?: number | null;
   readonly archived?: number;
+  readonly auto_archived?: number;
   readonly hidden?: number;
 }
 
@@ -32,7 +33,8 @@ const makeStateDb = (file: string, rows: ReadonlyArray<Row>, messages: ReadonlyA
         id TEXT PRIMARY KEY, source TEXT NOT NULL, created_source TEXT, model_config TEXT,
         parent_session_id TEXT, started_at REAL NOT NULL, ended_at REAL, end_reason TEXT,
         message_count INTEGER DEFAULT 0, title TEXT, last_activity_at REAL,
-        archived INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0
+        archived INTEGER NOT NULL DEFAULT 0, auto_archived INTEGER NOT NULL DEFAULT 0,
+        hidden INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE messages (
         id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL,
@@ -41,8 +43,9 @@ const makeStateDb = (file: string, rows: ReadonlyArray<Row>, messages: ReadonlyA
     `);
     const insert = db.prepare(
       `INSERT INTO sessions (id, source, created_source, model_config, parent_session_id,
-         started_at, end_reason, message_count, title, last_activity_at, archived, hidden)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         started_at, end_reason, message_count, title, last_activity_at, archived, auto_archived,
+         hidden)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const row of rows) {
       insert.run(
@@ -57,6 +60,7 @@ const makeStateDb = (file: string, rows: ReadonlyArray<Row>, messages: ReadonlyA
         row.title ?? null,
         row.last_activity_at ?? null,
         row.archived ?? 0,
+        row.auto_archived ?? 0,
         row.hidden ?? 0,
       );
     }
@@ -175,6 +179,7 @@ describe("readHermesSessions", () => {
         source: "telegram",
         lastActiveAt: 90,
         messageCount: 3,
+        isMain: false,
       });
       assert.deepStrictEqual(
         sessions.map((session) => session.id),
@@ -186,6 +191,92 @@ describe("readHermesSessions", () => {
         ["tip"],
       );
       assert.deepStrictEqual(yield* readHermesSessions(file, { id: "missing" }), []);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("pins the bot's hidden Bot Chat first, under its compression tip", () =>
+    Effect.gen(function* () {
+      const file = yield* withStateDb([
+        { id: "recent", title: "Recent", started_at: 900 },
+        {
+          id: "bot-chat",
+          source: "local",
+          created_source: "desktop",
+          title: "Bot Chat",
+          end_reason: "compression",
+          hidden: 1,
+          started_at: 10,
+          message_count: 200,
+        },
+        // Its continuation, stored hidden and visible-titled alike, is the row Hermes resumes.
+        {
+          id: "bot-chat-tip",
+          source: "local",
+          parent_session_id: "bot-chat",
+          title: "Bot Chat #2",
+          hidden: 1,
+          started_at: 20,
+          last_activity_at: 30,
+          message_count: 20,
+        },
+        // Bot-to-bot handoff plumbing stays hidden: a second "Bot Chat" (no UNIQUE index here)
+        // loses to the first row, as Hermes' exact-title lookup does, and Agent Inbox is not it.
+        { id: "handoff", source: "local", title: "Bot Chat", hidden: 1, started_at: 950 },
+        { id: "inbox", source: "local", title: "Agent Inbox", hidden: 1, started_at: 960 },
+      ]);
+      const sessions = yield* readHermesSessions(file, { limit: 2 });
+      assert.deepStrictEqual(sessions, [
+        {
+          id: "bot-chat-tip",
+          lineageIds: ["bot-chat", "bot-chat-tip"],
+          title: "Bot Chat #2",
+          source: "desktop",
+          lastActiveAt: 30,
+          messageCount: 20,
+          isMain: true,
+        },
+        {
+          id: "recent",
+          lineageIds: ["recent"],
+          title: "Recent",
+          source: "cli",
+          lastActiveAt: 900,
+          messageCount: 2,
+          isMain: false,
+        },
+      ]);
+      assert.deepStrictEqual(
+        (yield* readHermesSessions(file)).map((session) => session.id),
+        ["bot-chat-tip", "recent"],
+      );
+      // bots.openSession finds it by any lineage id.
+      assert.deepStrictEqual(
+        (yield* readHermesSessions(file, { id: "bot-chat" })).map((session) => session.id),
+        ["bot-chat-tip"],
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("lists no main chat once the Bot Chat is retired or absent", () =>
+    Effect.gen(function* () {
+      const chat = { id: "bot-chat", source: "local", title: "Bot Chat", hidden: 1 };
+      const list = (rows: ReadonlyArray<Row>) =>
+        withStateDb(rows).pipe(
+          Effect.flatMap((file) => readHermesSessions(file)),
+          Effect.map((sessions) => sessions.map((session) => [session.id, session.isMain])),
+        );
+      assert.deepStrictEqual(yield* list([{ id: "other", started_at: 1 }]), [["other", false]]);
+      // titles.py `bot_chat_title_released`: deliberately archived frees the name...
+      assert.deepStrictEqual(yield* list([{ ...chat, archived: 1, started_at: 1 }]), []);
+      // ...but an idle sweep's archive, or a recoverable reap on its tip, keeps it the main chat.
+      assert.deepStrictEqual(
+        yield* list([{ ...chat, archived: 1, auto_archived: 1, started_at: 1 }]),
+        [["bot-chat", true]],
+      );
+      assert.deepStrictEqual(
+        yield* list([{ ...chat, archived: 1, end_reason: "agent_close", started_at: 1 }]),
+        [["bot-chat", true]],
+      );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
