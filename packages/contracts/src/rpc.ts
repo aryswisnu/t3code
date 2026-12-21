@@ -473,13 +473,16 @@ import {
   WorkflowRunsSubscribeInput,
 } from "./workflow.ts";
 import {
-  BotEnsureHomeThreadInput,
-  BotEnsureHomeThreadResult,
+  BotChatResult,
   BotError,
   BotListInput,
   BotListResult,
+  BotListSessionsInput,
+  BotListSessionsResult,
   BotMentionInput,
   BotMentionResult,
+  BotNewChatInput,
+  BotOpenSessionInput,
 } from "./bot.ts";
 import {
   ScheduledTaskDeleteInput,
@@ -707,7 +710,9 @@ export const WS_METHODS = {
   workflowsDeleteDefinition: "workflows.deleteDefinition",
 
   botsList: "bots.list",
-  botsEnsureHomeThread: "bots.ensureHomeThread",
+  botsListSessions: "bots.listSessions",
+  botsNewChat: "bots.newChat",
+  botsOpenSession: "bots.openSession",
   botsMention: "bots.mention",
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
@@ -2638,9 +2643,19 @@ const WsBotsListRpc = Rpc.make(WS_METHODS.botsList, {
   success: BotListResult,
   error: BotRpcError,
 });
-const WsBotsEnsureHomeThreadRpc = Rpc.make(WS_METHODS.botsEnsureHomeThread, {
-  payload: BotEnsureHomeThreadInput,
-  success: BotEnsureHomeThreadResult,
+const WsBotsListSessionsRpc = Rpc.make(WS_METHODS.botsListSessions, {
+  payload: BotListSessionsInput,
+  success: BotListSessionsResult,
+  error: BotRpcError,
+});
+const WsBotsNewChatRpc = Rpc.make(WS_METHODS.botsNewChat, {
+  payload: BotNewChatInput,
+  success: BotChatResult,
+  error: BotRpcError,
+});
+const WsBotsOpenSessionRpc = Rpc.make(WS_METHODS.botsOpenSession, {
+  payload: BotOpenSessionInput,
+  success: BotChatResult,
   error: BotRpcError,
 });
 const WsBotsMentionRpc = Rpc.make(WS_METHODS.botsMention, {
@@ -2844,7 +2859,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
   WsBotsListRpc,
-  WsBotsEnsureHomeThreadRpc,
+  WsBotsListSessionsRpc,
+  WsBotsNewChatRpc,
+  WsBotsOpenSessionRpc,
   WsBotsMentionRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,

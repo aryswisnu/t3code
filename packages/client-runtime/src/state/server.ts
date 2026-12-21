@@ -2224,6 +2224,13 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.botsList,
       refreshTrigger: ({ environmentId }) => botsRevision(environmentId),
     }),
+    // Telegram and the CLI add sessions too, so a list is read again each time it opens.
+    botSessions: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:bot-sessions",
+      tag: WS_METHODS.botsListSessions,
+      staleTimeMs: 0,
+      refreshTrigger: ({ environmentId }) => botsRevision(environmentId),
+    }),
     scheduledTasksLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
@@ -2575,15 +2582,22 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:signal-process",
       tag: WS_METHODS.serverSignalProcess,
     }),
-    ensureBotHomeThread: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:bot:ensure-home-thread",
-      tag: WS_METHODS.botsEnsureHomeThread,
+    newBotChat: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bot:new-chat",
+      tag: WS_METHODS.botsNewChat,
       concurrency: {
         mode: "singleFlight",
         key: ({ environmentId, input }) => `${environmentId}:${input.id}`,
       },
-      onSuccess: ({ environmentId }, registry, result) =>
-        result.created ? bumpBots(registry, environmentId) : Effect.void,
+    }),
+    openBotSession: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:bot:open-session",
+      tag: WS_METHODS.botsOpenSession,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => `${environmentId}:${input.id}:${input.hermesSessionId}`,
+      },
+      onSuccess: ({ environmentId }, registry) => bumpBots(registry, environmentId),
     }),
     mentionBot: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:bot:mention",

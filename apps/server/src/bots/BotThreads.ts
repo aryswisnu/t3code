@@ -5,30 +5,33 @@ import {
   DEFAULT_RUNTIME_MODE,
   MessageId,
   type Bot,
-  type BotEnsureHomeThreadInput,
-  type BotEnsureHomeThreadResult,
+  type BotChatResult,
+  type BotId,
   type BotMentionInput,
   type BotMentionResult,
+  type BotNewChatInput,
+  type BotOpenSessionInput,
   type ModelSelection,
   type OrchestrationV2Actor,
   type NodeId,
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
   type OrchestrationV2ThreadShell,
+  type ProjectId,
   ProviderDriverKind,
   type RunId,
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
-import * as Stream from "effect/Stream";
 
 import type * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -38,7 +41,7 @@ import * as BotService from "./BotService.ts";
 const isBotError = Schema.is(BotError);
 
 const failWith =
-  (message: string, botId?: BotEnsureHomeThreadInput["id"]) =>
+  (message: string, botId?: BotId) =>
   (cause: unknown): BotError =>
     isBotError(cause)
       ? cause
@@ -50,7 +53,6 @@ export interface BotProvenance {
 }
 
 const USER_FROM_WEB: BotProvenance = { createdBy: "user", creationSource: "web" };
-const FROM_SERVER: BotProvenance = { createdBy: "system", creationSource: "server" };
 
 type MessageDispatch = Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
 
@@ -79,16 +81,6 @@ export const hermesSelection = (
   );
   return hermes === undefined ? null : { instanceId: hermes.instanceId, model: bot.id };
 };
-
-/** Hermes has reported, or never will: its first snapshot is a "warning" while it checks. */
-const hermesSettled = (providers: ReadonlyArray<ServerProvider>) =>
-  providers.every(
-    (provider) =>
-      provider.driver !== "hermes" || !provider.enabled || provider.status !== "warning",
-  );
-
-// Hermes' check starts Python, so at startup it can report after orchestration recovery.
-const HERMES_STARTUP_WAIT = "2 minutes";
 
 // Fields that make a send more than a plain message, so it keeps its own turn.
 const NON_PLAIN_SEND_FIELDS = [
@@ -143,15 +135,15 @@ export const mentionTask = (input: {
 export class BotThreads extends Context.Service<
   BotThreads,
   {
-    /** The bot's home chat on its Hermes profile, launched in the first project when missing. */
-    readonly ensureHomeThread: (
-      input: BotEnsureHomeThreadInput,
-      provenance?: BotProvenance,
-    ) => Effect.Effect<BotEnsureHomeThreadResult, BotError>;
+    /** A new chat on the bot's Hermes profile in the first project, so a new Hermes session. */
+    readonly newChat: (input: BotNewChatInput) => Effect.Effect<BotChatResult, BotError>;
+    /**
+     * The chat that continues a Hermes session: the one bound to it, else a new chat that
+     * loads the session and shows its history.
+     */
+    readonly openSession: (input: BotOpenSessionInput) => Effect.Effect<BotChatResult, BotError>;
     /** Posts the text to the caller thread and runs the bot there as a delegated task. */
     readonly mention: (input: BotMentionInput) => Effect.Effect<BotMentionResult, BotError>;
-    /** Opens a home chat for every Hermes profile without one, when Hermes can run. */
-    readonly ensureAllHomeThreads: Effect.Effect<void>;
     /**
      * Runs a plain `@slug task` message from any client as a mention of that bot. Null when the
      * message is not one, or Hermes can't run the bot, so it takes its normal turn.
@@ -168,16 +160,23 @@ const make = Effect.gen(function* () {
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
-  // One home chat per bot, even when the desktop opens it while the server makes it.
-  const homeLock = yield* Semaphore.make(1);
+  const sessionImporter = yield* AgentSessionImporter.AgentSessionImporter;
+  // One chat per Hermes session, even when two clients open it at once.
+  const sessionLock = yield* KeyedLock.make<string>();
 
   const firstProject = Effect.fn("BotThreads.firstProject")(function* () {
     const shells = yield* projects.listShells();
     const first = shells.find((project) => project.archivedAt == null);
     if (first === undefined) {
-      return yield* new BotError({ message: "Add a project first: a bot's home chat needs one." });
+      return yield* new BotError({ message: "Add a project first: a bot's chats need one." });
     }
-    return first.id;
+    return first;
+  });
+
+  const requireBot = Effect.fn("BotThreads.requireBot")(function* (id: BotId) {
+    const bot = yield* bots.find(id);
+    if (bot === null) return yield* new BotError({ message: "Bot not found.", botId: id });
+    return bot;
   });
 
   // Hermes' model list is cached from its last check; a profile made since needs a fresh one.
@@ -200,83 +199,109 @@ const make = Effect.gen(function* () {
     return selection;
   });
 
-  const openHomeThread = Effect.fn("BotThreads.ensureHomeThread")(function* (
-    input: BotEnsureHomeThreadInput,
-    provenance: BotProvenance,
-  ) {
-    const bot = yield* bots.find(input.id);
-    if (bot === null) return yield* new BotError({ message: "Bot not found.", botId: input.id });
-    if (bot.homeThreadId !== null) {
-      const shell = yield* threads.getThreadShell(bot.homeThreadId);
-      if (shell !== null && shell.deletedAt === null) {
-        return { bot, threadId: bot.homeThreadId, created: false };
-      }
-    }
-    const modelSelection = yield* requireHermes(bot);
-    const { threadId } = yield* threadLaunch.launch({
+  const launchChat = (input: {
+    readonly bot: Bot;
+    readonly commandId: CommandId;
+    readonly modelSelection: ModelSelection;
+    readonly projectId: ProjectId;
+    readonly title: string;
+    readonly importedSessionId?: string;
+  }) =>
+    threadLaunch.launch({
       commandId: input.commandId,
-      projectId: yield* firstProject(),
-      title: bot.name,
-      titleRenamed: true,
-      modelSelection,
+      projectId: input.projectId,
+      title: input.title,
+      ...(input.importedSessionId === undefined ? {} : { titleRenamed: true }),
+      modelSelection: input.modelSelection,
       runtimeMode: DEFAULT_RUNTIME_MODE,
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       workspaceStrategy: { type: "root" },
-      botId: bot.id,
-      ...provenance,
+      ...(input.importedSessionId === undefined
+        ? {}
+        : {
+            importedNativeThread: {
+              ref: { driver: HERMES_DRIVER, nativeId: input.importedSessionId, strength: "strong" },
+              metadata: { itemIdentityVersion: 2 },
+            },
+          }),
+      botId: input.bot.id,
+      ...USER_FROM_WEB,
     });
-    return { bot: yield* bots.setHomeThread(bot.id, threadId), threadId, created: true };
-  });
 
-  const ensureHomeThread = (
-    input: BotEnsureHomeThreadInput,
-    provenance: BotProvenance = USER_FROM_WEB,
-  ) =>
-    homeLock
-      .withPermits(1)(openHomeThread(input, provenance))
-      .pipe(Effect.mapError(failWith("Could not open the bot's home chat.", input.id)));
-
-  const settledProviders = providerRegistry.getProviders.pipe(
-    Effect.filterOrElse(hermesSettled, () =>
-      providerRegistry.streamChanges.pipe(
-        Stream.filter(hermesSettled),
-        Stream.runHead,
-        Effect.timeoutOption(HERMES_STARTUP_WAIT),
-        Effect.map(Option.flatten),
-        Effect.flatMap(
-          Option.match({ onNone: () => providerRegistry.getProviders, onSome: Effect.succeed }),
-        ),
-      ),
-    ),
+  const newChat = Effect.fn("BotThreads.newChat")(
+    function* (input: BotNewChatInput) {
+      const bot = yield* requireBot(input.id);
+      const modelSelection = yield* requireHermes(bot);
+      const project = yield* firstProject();
+      const { threadId } = yield* launchChat({
+        bot,
+        commandId: input.commandId,
+        modelSelection,
+        projectId: project.id,
+        title: bot.name,
+      });
+      return { threadId };
+    },
+    (effect, input) =>
+      effect.pipe(Effect.mapError(failWith("Could not start a chat with the bot.", input.id))),
   );
 
-  const ensureAllHomeThreads = Effect.gen(function* () {
-    const providers = yield* settledProviders;
-    const { bots: all } = yield* bots.list();
-    yield* Effect.forEach(
-      all.filter((bot) => hermesSelection(providers, bot) !== null),
-      (bot) =>
-        ensureHomeThread(
-          {
-            id: bot.id,
-            commandId: CommandId.make(`bot-home:${bot.id}:${bot.homeThreadId ?? "none"}`),
-          },
-          FROM_SERVER,
-        ).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Could not open a bot's home chat", {
-              botId: bot.id,
-              detail: error.message,
-            }),
-          ),
+  const openSession = Effect.fn("BotThreads.openSession")(
+    function* (input: BotOpenSessionInput) {
+      const bot = yield* requireBot(input.id);
+      const findSession = bots.findSession(bot.id, input.hermesSessionId).pipe(
+        Effect.filterOrFail(
+          (session) => session !== null,
+          () => new BotError({ message: "Hermes no longer lists this session.", botId: bot.id }),
         ),
-      { discard: true },
-    );
-  }).pipe(
-    Effect.catch((error) =>
-      Effect.logWarning("Could not list bots to open their home chats", { detail: error.message }),
-    ),
-    Effect.withSpan("BotThreads.ensureAllHomeThreads"),
+      );
+      const listed = yield* findSession;
+      // Copying a long history takes a while, so only opens of the same session wait.
+      return yield* sessionLock.withLock(
+        `${bot.id}\n${listed.lineageIds[0]}`,
+        Effect.gen(function* () {
+          const session = yield* findSession;
+          if (session.threadId !== null) {
+            const shell = yield* threads.getThreadShell(session.threadId);
+            const owner =
+              shell === null ? Option.none() : yield* projects.getShell(shell.projectId);
+            // A chat whose history copy failed gets it on the next open.
+            if (
+              shell !== null &&
+              Option.isSome(owner) &&
+              AgentSessionImporter.isNativeHistoryPending({
+                historyOrigin: shell.historyOrigin,
+                hasRun: shell.latestRunId !== null,
+              })
+            ) {
+              yield* sessionImporter.importNativeHistory({
+                threadId: session.threadId,
+                workspaceRoot: owner.value.workspaceRoot,
+              });
+            }
+            return { threadId: session.threadId };
+          }
+          const project = yield* firstProject();
+          const modelSelection = yield* requireHermes(bot);
+          const { threadId } = yield* launchChat({
+            bot,
+            commandId: input.commandId,
+            modelSelection,
+            projectId: project.id,
+            title: session.title ?? bot.name,
+            importedSessionId: session.id,
+          });
+          // Loading the session replays its history to the adapter only; this copies it into the chat.
+          yield* sessionImporter.importNativeHistory({
+            threadId,
+            workspaceRoot: project.workspaceRoot,
+          });
+          return { threadId };
+        }),
+      );
+    },
+    (effect, input) =>
+      effect.pipe(Effect.mapError(failWith("Could not open the Hermes session.", input.id))),
   );
 
   /** Posts the message to the caller thread, then starts the bot under the run it joins. */
@@ -397,9 +422,9 @@ const make = Effect.gen(function* () {
   );
 
   return BotThreads.of({
-    ensureHomeThread,
+    newChat,
+    openSession,
     mention,
-    ensureAllHomeThreads,
     routeMessage,
   });
 });

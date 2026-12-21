@@ -1,5 +1,19 @@
-import { Bot, BotError, BotId, BotSlug, type BotListResult, ThreadId } from "@t3tools/contracts";
+import {
+  BOT_SESSIONS_DEFAULT_LIMIT,
+  Bot,
+  BotError,
+  BotId,
+  BotSlug,
+  type BotListResult,
+  type BotSession,
+  ThreadId,
+} from "@t3tools/contracts";
 import { hermesRoot, readHermesProfiles } from "@t3tools/provider-hermes/profiles";
+import {
+  type HermesSession,
+  hermesProfileHome,
+  readHermesSessions,
+} from "@t3tools/provider-hermes/sessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -23,6 +37,11 @@ const profileSlug = (name: string) =>
 const botError = (message: string, cause?: unknown) =>
   new BotError({ message, ...(cause === undefined ? {} : { cause }) });
 
+/** A Hermes session with the THOR chat that continues it. */
+export interface BoundHermesSession extends HermesSession {
+  readonly threadId: ThreadId | null;
+}
+
 export class BotService extends Context.Service<
   BotService,
   {
@@ -30,7 +49,16 @@ export class BotService extends Context.Service<
     readonly list: () => Effect.Effect<BotListResult, BotError>;
     readonly find: (id: BotId) => Effect.Effect<Bot | null, BotError>;
     readonly findBySlug: (slug: string) => Effect.Effect<Bot | null, BotError>;
-    readonly setHomeThread: (id: BotId, threadId: ThreadId) => Effect.Effect<Bot, BotError>;
+    /** The profile's Hermes sessions as `hermes sessions list` shows them, newest first. */
+    readonly listSessions: (
+      id: BotId,
+      limit?: number,
+    ) => Effect.Effect<ReadonlyArray<BotSession>, BotError>;
+    /** The listed session whose lineage holds this id, or null. */
+    readonly findSession: (
+      id: BotId,
+      hermesSessionId: string,
+    ) => Effect.Effect<BoundHermesSession | null, BotError>;
   }
 >()("t3/bots/BotService") {}
 
@@ -39,24 +67,18 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
-  // The `bots` table only maps a profile to its home chat; its other columns mirror the profile.
-  const homeThreads = sql<{ readonly bot_id: string; readonly home_thread_id: string | null }>`
-    SELECT bot_id, home_thread_id FROM bots
-  `.pipe(
-    NodeSqliteClient.readOnly,
-    Effect.map((rows) => new Map(rows.map((row) => [row.bot_id, row.home_thread_id]))),
-    Effect.mapError((cause) => botError("Could not read the bots' home chats.", cause)),
-  );
-
-  const list = Effect.fn("BotService.list")(function* () {
+  const root = Effect.gen(function* () {
     const environment = yield* HostProcess.Environment;
     const homeDirectory = yield* HostProcess.HomeDirectory;
-    const profiles = yield* hermesRoot(environment, homeDirectory).pipe(
+    return yield* hermesRoot(environment, homeDirectory);
+  }).pipe(Effect.provideService(Path.Path, path));
+
+  const list = Effect.fn("BotService.list")(function* () {
+    const profiles = yield* root.pipe(
       Effect.flatMap(readHermesProfiles),
       Effect.provideService(FileSystem.FileSystem, fs),
       Effect.provideService(Path.Path, path),
     );
-    const homes = yield* homeThreads;
     const seen = new Set<string>();
     const bots: Array<Bot> = [];
     for (const profile of profiles) {
@@ -64,14 +86,12 @@ const make = Effect.gen(function* () {
       // Two names can share a slug (`a_b`, `a-b`); the first one keeps it.
       if (!isBotSlug(slug) || seen.has(slug)) continue;
       seen.add(slug);
-      const home = homes.get(profile.name);
       bots.push({
         id: BotId.make(profile.name),
         slug,
         name: profile.title.slice(0, 80),
         avatar: profile.title.trim().charAt(0).toUpperCase() || "H",
         color: BOT_COLOR,
-        homeThreadId: home == null ? null : ThreadId.make(home),
       });
     }
     return { bots };
@@ -82,45 +102,78 @@ const make = Effect.gen(function* () {
   const findBySlug = (slug: string) =>
     list().pipe(Effect.map(({ bots }) => bots.find((bot) => bot.slug === slug) ?? null));
 
-  const setHomeThread = Effect.fn("BotService.setHomeThread")(function* (
+  // A Hermes provider thread names its ACP session, which stays the lineage's first id while
+  // Hermes compresses it under new ids, so any id of the lineage binds it.
+  const boundThreads = (nativeIds: ReadonlyArray<string>) =>
+    nativeIds.length === 0
+      ? Effect.succeed(new Map<string, ThreadId>())
+      : sql<{ readonly native_id: string; readonly thread_id: string }>`
+          SELECT json_extract(provider.payload_json, '$.nativeThreadRef.nativeId') AS native_id,
+            provider.thread_id
+          FROM orchestration_v2_projection_provider_threads AS provider
+          JOIN orchestration_v2_projection_threads AS thread
+            ON thread.thread_id = provider.thread_id
+          WHERE provider.driver = 'hermes'
+            AND thread.deleted_at IS NULL
+            AND json_extract(provider.payload_json, '$.nativeThreadRef.nativeId') IN ${sql.in(nativeIds)}
+          -- The map keeps the last row, so the most recently updated chat wins.
+          ORDER BY thread.updated_at ASC
+        `.pipe(
+          NodeSqliteClient.readOnly,
+          Effect.map(
+            (rows) => new Map(rows.map((row) => [row.native_id, ThreadId.make(row.thread_id)])),
+          ),
+          Effect.mapError((cause) =>
+            botError("Could not read which chats continue Hermes sessions.", cause),
+          ),
+        );
+
+  const readSessions = Effect.fn("BotService.readSessions")(function* (
     id: BotId,
-    threadId: ThreadId,
+    options: { readonly limit?: number; readonly id?: string },
   ) {
     const bot = yield* find(id);
     if (bot === null) return yield* botError(`No Hermes profile is named '${id}'.`);
-    const at = DateTime.formatIso(yield* DateTime.now);
-    yield* sql
-      .withTransaction(
-        // Rows from bots made in T3 before Hermes may hold the slug; they no longer list.
-        sql`DELETE FROM bots WHERE slug = ${bot.slug} AND bot_id <> ${bot.id}`.pipe(
-          Effect.andThen(
-            sql`
-              INSERT INTO bots ${sql.insert({
-                bot_id: bot.id,
-                slug: bot.slug,
-                name: bot.name,
-                avatar: bot.avatar,
-                color: bot.color,
-                role: "",
-                home_project_id: null,
-                home_thread_id: threadId,
-                created_at: at,
-                updated_at: at,
-              })}
-              ON CONFLICT (bot_id) DO UPDATE SET
-                slug = excluded.slug,
-                name = excluded.name,
-                home_thread_id = excluded.home_thread_id,
-                updated_at = excluded.updated_at
-            `,
-          ),
-        ),
-      )
-      .pipe(Effect.mapError((cause) => botError("Could not save the bot's home chat.", cause)));
-    return { ...bot, homeThreadId: threadId };
+    const stateDb = path.join(
+      yield* root.pipe(
+        Effect.flatMap((hermes) => hermesProfileHome(hermes, bot.id)),
+        Effect.provideService(Path.Path, path),
+      ),
+      "state.db",
+    );
+    const sessions = yield* readHermesSessions(stateDb, options).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.mapError((cause) => botError(`Could not read @${bot.slug}'s Hermes sessions.`, cause)),
+    );
+    const bound = yield* boundThreads(sessions.flatMap((session) => session.lineageIds));
+    return sessions.map((session): BoundHermesSession => ({
+      ...session,
+      threadId:
+        session.lineageIds
+          .map((nativeId) => bound.get(nativeId))
+          .findLast((threadId) => threadId !== undefined) ?? null,
+    }));
   });
 
-  return BotService.of({ list, find, findBySlug, setHomeThread });
+  const listSessions = Effect.fn("BotService.listSessions")(function* (
+    id: BotId,
+    limit: number = BOT_SESSIONS_DEFAULT_LIMIT,
+  ) {
+    const sessions = yield* readSessions(id, { limit });
+    return sessions.map((session): BotSession => ({
+      hermesSessionId: session.id,
+      title: session.title,
+      source: session.source,
+      lastActiveAt: DateTime.formatIso(DateTime.makeUnsafe(session.lastActiveAt * 1000)),
+      messageCount: session.messageCount,
+      threadId: session.threadId,
+    }));
+  });
+
+  const findSession = (id: BotId, hermesSessionId: string) =>
+    readSessions(id, { id: hermesSessionId }).pipe(Effect.map((sessions) => sessions[0] ?? null));
+
+  return BotService.of({ list, find, findBySlug, listSessions, findSession });
 });
 
 export const layer = Layer.effect(BotService, make);

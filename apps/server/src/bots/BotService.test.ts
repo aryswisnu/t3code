@@ -1,11 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { BotId, ThreadId } from "@t3tools/contracts";
+import { BotId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as NodeSqlite from "node:sqlite";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as BotService from "./BotService.ts";
@@ -44,7 +45,6 @@ it.layer(layer)("BotService", (it) => {
           name: "Hermes",
           avatar: "H",
           color: BotService.BOT_COLOR,
-          homeThreadId: null,
         },
         {
           id: BotId.make("cto_assistant"),
@@ -52,7 +52,6 @@ it.layer(layer)("BotService", (it) => {
           name: "CTO Assistant",
           avatar: "C",
           color: BotService.BOT_COLOR,
-          homeThreadId: null,
         },
       ]);
       assert.strictEqual((yield* bots.findBySlug("cto-assistant"))?.id, "cto_assistant");
@@ -69,16 +68,56 @@ it.layer(layer)("BotService", (it) => {
     }),
   );
 
-  it.effect("remembers each profile's home chat", () =>
+  it.effect("lists a profile's Hermes sessions from its own state.db, newest first", () =>
     Effect.gen(function* () {
       const bots = yield* BotService.BotService;
-      const id = BotId.make("cto_assistant");
-      const bot = yield* bots.setHomeThread(id, ThreadId.make("thread-home"));
-      assert.strictEqual(bot.homeThreadId, "thread-home");
-      assert.strictEqual((yield* bots.find(id))?.homeThreadId, "thread-home");
-      yield* bots.setHomeThread(id, ThreadId.make("thread-home-2"));
-      assert.strictEqual((yield* bots.find(id))?.homeThreadId, "thread-home-2");
-      assert.strictEqual(yield* bots.find(BotId.make("missing")), null);
+      const path = yield* Path.Path;
+      const { HERMES_HOME: root } = yield* HostProcess.Environment;
+      const db = new NodeSqlite.DatabaseSync(
+        path.join(root!, "profiles", "cto_assistant", "state.db"),
+      );
+      db.exec(`
+        CREATE TABLE sessions (
+          id TEXT PRIMARY KEY, source TEXT NOT NULL, created_source TEXT, model_config TEXT,
+          parent_session_id TEXT, started_at REAL NOT NULL, ended_at REAL, end_reason TEXT,
+          message_count INTEGER DEFAULT 0, title TEXT, last_activity_at REAL,
+          archived INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE messages (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL,
+          content TEXT, timestamp REAL NOT NULL
+        );
+        INSERT INTO sessions (id, source, started_at, message_count, title)
+          VALUES ('s-telegram', 'telegram', 1798761600, 4, 'Groceries'),
+                 ('s-cli', 'cli', 1798848000, 2, NULL),
+                 ('s-cron', 'cron', 1798934400, 2, 'Nightly');
+        INSERT INTO messages (session_id, role, content, timestamp)
+          VALUES ('s-cli', 'user', 'Fix the build', 1798848060);
+      `);
+      db.close();
+
+      assert.deepStrictEqual(yield* bots.listSessions(BotId.make("cto_assistant")), [
+        {
+          hermesSessionId: "s-cli",
+          title: "Fix the build",
+          source: "cli",
+          lastActiveAt: "2027-01-02T00:01:00.000Z",
+          messageCount: 2,
+          threadId: null,
+        },
+        {
+          hermesSessionId: "s-telegram",
+          title: "Groceries",
+          source: "telegram",
+          lastActiveAt: "2027-01-01T00:00:00.000Z",
+          messageCount: 4,
+          threadId: null,
+        },
+      ]);
+      // The default profile has no state.db yet.
+      assert.deepStrictEqual(yield* bots.listSessions(BotId.make("default")), []);
+      const missing = yield* Effect.flip(bots.listSessions(BotId.make("missing")));
+      assert.strictEqual(missing._tag, "BotError");
     }),
   );
 });

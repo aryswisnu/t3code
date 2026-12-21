@@ -4,6 +4,9 @@ import {
   BotId,
   CommandId,
   ForwardCompatibleArray,
+  IsoDateTime,
+  NonNegativeInt,
+  PositiveInt,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
@@ -29,7 +32,6 @@ export const Bot = Schema.Struct({
   name: BotName,
   avatar: BotAvatar,
   color: BotColor,
-  homeThreadId: Schema.NullOr(ThreadId),
 });
 export type Bot = typeof Bot.Type;
 
@@ -41,19 +43,55 @@ export const BotListResult = Schema.Struct({
 });
 export type BotListResult = typeof BotListResult.Type;
 
-/** The home chat runs the bot's Hermes profile in the first project. */
-export const BotEnsureHomeThreadInput = Schema.Struct({
+/** A new chat on the bot's Hermes profile in the first project: a new Hermes session. */
+export const BotNewChatInput = Schema.Struct({
   id: BotId,
   commandId: CommandId,
 });
-export type BotEnsureHomeThreadInput = typeof BotEnsureHomeThreadInput.Type;
+export type BotNewChatInput = typeof BotNewChatInput.Type;
 
-export const BotEnsureHomeThreadResult = Schema.Struct({
-  bot: Bot,
+export const BotChatResult = Schema.Struct({
   threadId: ThreadId,
-  created: Schema.Boolean,
 });
-export type BotEnsureHomeThreadResult = typeof BotEnsureHomeThreadResult.Type;
+export type BotChatResult = typeof BotChatResult.Type;
+
+export const BOT_SESSIONS_DEFAULT_LIMIT = 50;
+
+export const BotListSessionsInput = Schema.Struct({
+  id: BotId,
+  limit: Schema.optional(PositiveInt.check(Schema.isLessThanOrEqualTo(200))),
+});
+export type BotListSessionsInput = typeof BotListSessionsInput.Type;
+
+/**
+ * One conversation in the profile's Hermes history, from any surface (Telegram, the CLI, THOR...),
+ * as `hermes sessions list` shows it: a compressed lineage is one session, under its latest id.
+ */
+export const BotSession = Schema.Struct({
+  hermesSessionId: TrimmedNonEmptyString,
+  /** The Hermes title, else the first user message; null when the session has neither. */
+  title: Schema.NullOr(Schema.String),
+  /** Where it was started: `telegram`, `cli`, `desktop`, `acp`... */
+  source: Schema.String,
+  lastActiveAt: IsoDateTime,
+  messageCount: NonNegativeInt,
+  /** The THOR chat that continues this session, if one does. */
+  threadId: Schema.NullOr(ThreadId),
+});
+export type BotSession = typeof BotSession.Type;
+
+export const BotListSessionsResult = Schema.Struct({
+  sessions: ForwardCompatibleArray(BotSession),
+});
+export type BotListSessionsResult = typeof BotListSessionsResult.Type;
+
+/** Continues a Hermes session in THOR: the chat bound to it, made with its history when missing. */
+export const BotOpenSessionInput = Schema.Struct({
+  id: BotId,
+  hermesSessionId: TrimmedNonEmptyString,
+  commandId: CommandId,
+});
+export type BotOpenSessionInput = typeof BotOpenSessionInput.Type;
 
 /**
  * `@slug task` in a thread: the server posts `text` to the caller thread, then runs the bot's Hermes

@@ -104,7 +104,7 @@ function makeHermesAcpAdapterFlavor(options: HermesAdapterV2Options): AcpAdapter
   };
 }
 
-const makeHermesAdapterV2 = Effect.fn("makeHermesAdapterV2")(function* (
+export const makeHermesAdapterV2 = Effect.fn("makeHermesAdapterV2")(function* (
   options: HermesAdapterV2Options,
 ) {
   return yield* makeAcpAdapterV2({

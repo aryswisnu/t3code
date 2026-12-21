@@ -8,6 +8,9 @@ import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
+import * as AgentSessionScanner from "../project/AgentSessionScanner.ts";
+import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
@@ -72,6 +75,7 @@ import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as NodeSqlite from "node:sqlite";
 
 import { createAttachmentId } from "../attachmentStore.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
@@ -5574,17 +5578,54 @@ const hermesProvider = (status: ServerProvider["status"]) =>
   }) as unknown as ServerProvider;
 
 const hermesDriver = ProviderDriverKind.make("hermes");
+// Loading a Hermes session replays this history; each open is recorded.
+const hermesSessionOpens: Array<ProviderAdapter.ProviderAdapterV2OpenSessionInput> = [];
+const replayedHermesMessage = (threadId: ThreadId, role: "user" | "assistant", text: string) => {
+  const at = DateTime.makeUnsafe("2026-12-20T00:00:00.000Z");
+  return {
+    createdBy: role === "user" ? ("user" as const) : ("agent" as const),
+    creationSource: "provider" as const,
+    id: MessageId.make(`replayed:${text}`),
+    threadId,
+    runId: null,
+    nodeId: null,
+    role,
+    text,
+    attachments: [],
+    streaming: false,
+    createdAt: at,
+    updatedAt: at,
+  };
+};
+const hermesOrchestrationAdapter = {
+  ...orchestrationAdapter,
+  instanceId: hermesInstanceId,
+  driver: hermesDriver,
+  openSession: (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) =>
+    Effect.sync(() => {
+      hermesSessionOpens.push(input);
+      return {
+        readThreadSnapshot: ({ providerThread }) =>
+          Effect.succeed({
+            providerThread,
+            providerTurns: [],
+            runtimeRequests: [],
+            reasoningMessageIds: [],
+            messages: [
+              replayedHermesMessage(input.threadId, "user", "Plan a trip to Japan"),
+              replayedHermesMessage(input.threadId, "assistant", "Booked the flights"),
+            ],
+          }),
+      } as Pick<ProviderAdapter.ProviderAdapterV2SessionRuntime, "readThreadSnapshot">;
+    }),
+} as unknown as ProviderAdapter.ProviderAdapterV2["Service"];
 const hermesProviderInstance = {
   ...providerInstance,
   instanceId: hermesInstanceId,
   driverKind: hermesDriver,
   continuationIdentity: { driverKind: hermesDriver, continuationKey: "hermes:test" },
   displayName: "Hermes test",
-  orchestrationAdapter: {
-    ...orchestrationAdapter,
-    instanceId: hermesInstanceId,
-    driver: hermesDriver,
-  },
+  orchestrationAdapter: hermesOrchestrationAdapter,
 } satisfies ProviderInstance;
 
 const layerBotProviderInstanceRegistry = Layer.merge(
@@ -5665,7 +5706,15 @@ const layerHermesHome = Layer.effect(
 const layerBotThreadsTest = (status: ServerProvider["status"], stale = false) =>
   BotThreads.layer.pipe(
     Layer.provideMerge(
-      Layer.mergeAll(layerThreadLaunchBase, BotService.layer).pipe(
+      Layer.mergeAll(
+        layerThreadLaunchBase,
+        BotService.layer,
+        AgentSessionImporter.layer.pipe(
+          Layer.provide(AgentSessionScanner.layer),
+          Layer.provide(Layer.mergeAll(ProviderSessionRuntime.layer, ProjectStore.layer)),
+          Layer.provide(IdAllocator.layer),
+        ),
+      ).pipe(
         Layer.provideMerge(
           Layer.mergeAll(
             layerHermesRegistry(status, stale),
@@ -5705,26 +5754,110 @@ it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))("Hermes profile bots", (
       return projectId;
     });
 
-  it.effect("startup opens a listed home chat on each profile, named after it, once", () =>
+  it.effect("New chat starts another unlisted chat on the profile each time", () =>
     Effect.gen(function* () {
-      const bots = yield* BotService.BotService;
       const botThreads = yield* BotThreads.BotThreads;
       const threads = yield* ThreadManagementService.ThreadManagementService;
-      const projectId = yield* createProject("bot-startup-project");
-      yield* botThreads.ensureAllHomeThreads;
-      const homeThreadId = (yield* bots.find(releaseBot))?.homeThreadId ?? null;
-      assert.isNotNull(homeThreadId);
-      const home = yield* threads.getThreadShell(homeThreadId!);
-      assert.equal(home?.projectId, projectId);
-      assert.equal(home?.title, "Release Bot");
-      assert.equal(home?.lineage.botId, releaseBot);
-      assert.isTrue(isListedThreadLineage(home!.lineage));
-      assert.deepStrictEqual(home?.modelSelection, hermesSelection);
-      assert.isNotNull((yield* bots.find(BotId.make("default")))?.homeThreadId ?? null);
-
-      yield* botThreads.ensureAllHomeThreads;
-      assert.equal((yield* bots.find(releaseBot))?.homeThreadId, homeThreadId);
+      const projectId = yield* createProject("bot-new-chat-project");
+      const first = yield* botThreads.newChat({
+        id: releaseBot,
+        commandId: CommandId.make("bot-new-chat:1"),
+      });
+      const second = yield* botThreads.newChat({
+        id: releaseBot,
+        commandId: CommandId.make("bot-new-chat:2"),
+      });
+      assert.notEqual(first.threadId, second.threadId);
+      const chat = yield* threads.getThreadShell(first.threadId);
+      assert.equal(chat?.projectId, projectId);
+      assert.equal(chat?.title, "Release Bot");
+      assert.equal(chat?.lineage.botId, releaseBot);
+      assert.isFalse(isListedThreadLineage(chat!.lineage));
+      assert.deepStrictEqual(chat?.modelSelection, hermesSelection);
     }).pipe(Effect.provide(layerBotThreadsTest("ready"))),
+  );
+
+  it.effect(
+    "opens a Hermes session as one chat that loads it with its history, and keeps it across compression",
+    () =>
+      Effect.gen(function* () {
+        const bots = yield* BotService.BotService;
+        const botThreads = yield* BotThreads.BotThreads;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const path = yield* Path.Path;
+        yield* createProject("bot-open-session-project");
+        const { HERMES_HOME: root } = yield* HostProcess.Environment;
+        const db = new NodeSqlite.DatabaseSync(
+          path.join(root!, "profiles", "release_bot", "state.db"),
+        );
+        db.exec(`
+          CREATE TABLE sessions (
+            id TEXT PRIMARY KEY, source TEXT NOT NULL, created_source TEXT, model_config TEXT,
+            parent_session_id TEXT, started_at REAL NOT NULL, ended_at REAL, end_reason TEXT,
+            message_count INTEGER DEFAULT 0, title TEXT, last_activity_at REAL,
+            archived INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0
+          );
+          CREATE TABLE messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL,
+            content TEXT, timestamp REAL NOT NULL
+          );
+          INSERT INTO sessions (id, source, started_at, message_count, title)
+            VALUES ('20261220_101010_trip', 'telegram', 1798000000, 2, 'Trip plan');
+        `);
+        const open = (hermesSessionId: string, suffix: string) =>
+          botThreads.openSession({
+            id: releaseBot,
+            hermesSessionId,
+            commandId: CommandId.make(`bot-open-session:${suffix}`),
+          });
+        const opensBefore = hermesSessionOpens.length;
+
+        const { threadId } = yield* open("20261220_101010_trip", "first");
+        const chat = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(chat.thread.title, "Trip plan");
+        assert.equal(chat.thread.lineage.botId, releaseBot);
+        assert.isFalse(isListedThreadLineage(chat.thread.lineage));
+        assert.deepStrictEqual(chat.thread.modelSelection, hermesSelection);
+        // Its turns resume the Hermes session rather than start one.
+        assert.deepStrictEqual(
+          chat.providerThreads.map((providerThread) => providerThread.nativeThreadRef?.nativeId),
+          ["20261220_101010_trip"],
+        );
+        assert.deepStrictEqual(
+          hermesSessionOpens.slice(opensBefore).map((input) => input.initialNativeThreadId),
+          ["20261220_101010_trip"],
+        );
+        assert.deepStrictEqual(
+          chat.messages.map((message) => `${message.role}:${message.text}`),
+          ["user:Plan a trip to Japan", "assistant:Booked the flights"],
+        );
+        assert.equal(
+          (yield* bots.listSessions(releaseBot))[0]?.threadId,
+          threadId,
+          "the list names the chat that continues the session",
+        );
+
+        assert.deepStrictEqual(yield* open("20261220_101010_trip", "again"), { threadId });
+        // Hermes compressed the session under a new id; the chat still continues it.
+        db.exec(`
+          UPDATE sessions SET end_reason = 'compression' WHERE id = '20261220_101010_trip';
+          INSERT INTO sessions (id, source, parent_session_id, started_at, message_count)
+            VALUES ('20261221_090000_tip', 'telegram', '20261220_101010_trip', 1798100000, 3);
+        `);
+        db.close();
+        const [listed] = yield* bots.listSessions(releaseBot);
+        assert.equal(listed?.hermesSessionId, "20261221_090000_tip");
+        assert.equal(listed?.threadId, threadId);
+        assert.deepStrictEqual(yield* open("20261221_090000_tip", "tip"), { threadId });
+        assert.equal(
+          hermesSessionOpens.length,
+          opensBefore + 1,
+          "an open chat is not loaded again",
+        );
+
+        const missing = yield* Effect.flip(open("20261222_000000_gone", "gone"));
+        assert.equal(missing._tag, "BotError");
+      }).pipe(Effect.provide(layerBotThreadsTest("ready"))),
   );
 
   it.effect(
@@ -5734,9 +5867,9 @@ it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))("Hermes profile bots", (
         const botThreads = yield* BotThreads.BotThreads;
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const projectId = yield* createProject("bot-mention-project");
-        const { threadId: homeThreadId } = yield* botThreads.ensureHomeThread({
+        const { threadId: botChatId } = yield* botThreads.newChat({
           id: releaseBot,
-          commandId: CommandId.make("bot-mention-home"),
+          commandId: CommandId.make("bot-mention-chat"),
         });
         const callerId = ThreadId.make("bot-mention-caller");
         yield* orchestrator.dispatch({
@@ -5767,7 +5900,7 @@ it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))("Hermes profile bots", (
           });
 
         assert.isNull(yield* send("@nobody ship it", callerId, "unknown"));
-        assert.isNull(yield* send("@release-bot ship it", homeThreadId, "home"));
+        assert.isNull(yield* send("@release-bot ship it", botChatId, "own-chat"));
         assert.isNotNull(yield* send("@release-bot ship it", callerId, "mention"));
 
         const caller = yield* orchestrator.getThreadProjection(callerId);
@@ -5789,7 +5922,7 @@ it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))("Hermes profile bots", (
 it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))(
   "Hermes profile bots added after the provider check",
   (it) => {
-    it.effect("opens the home chat of a profile the cached Hermes models lack", () =>
+    it.effect("starts a chat on a profile the cached Hermes models lack", () =>
       Effect.gen(function* () {
         const botThreads = yield* BotThreads.BotThreads;
         yield* ProjectService.ProjectService.pipe(
@@ -5802,11 +5935,11 @@ it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))(
             }),
           ),
         );
-        const opened = yield* botThreads.ensureHomeThread({
+        const opened = yield* botThreads.newChat({
           id: BotId.make("release_bot"),
           commandId: CommandId.make("bot-stale-hermes:open"),
         });
-        assert.isTrue(opened.created);
+        assert.isDefined(opened.threadId);
       }).pipe(Effect.provide(layerBotThreadsTest("ready", true))),
     );
   },
@@ -5815,9 +5948,8 @@ it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))(
 it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))(
   "Hermes profile bots without Hermes",
   (it) => {
-    it.effect("opens no home chat while Hermes can't run", () =>
+    it.effect("starts no chat while Hermes can't run", () =>
       Effect.gen(function* () {
-        const bots = yield* BotService.BotService;
         const botThreads = yield* BotThreads.BotThreads;
         yield* ProjectService.ProjectService.pipe(
           Effect.flatMap((projects) =>
@@ -5829,8 +5961,13 @@ it.layer(Layer.fresh(layerBotApplicationDataPlaneTest))(
             }),
           ),
         );
-        yield* botThreads.ensureAllHomeThreads;
-        assert.isNull((yield* bots.find(BotId.make("release_bot")))?.homeThreadId ?? null);
+        const failed = yield* Effect.flip(
+          botThreads.newChat({
+            id: BotId.make("release_bot"),
+            commandId: CommandId.make("bot-no-hermes:open"),
+          }),
+        );
+        assert.match(failed.message, /Hermes can't run @release-bot/);
       }).pipe(Effect.provide(layerBotThreadsTest("error"))),
     );
   },

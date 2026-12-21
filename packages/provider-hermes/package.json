@@ -15,6 +15,10 @@
       "types": "./src/profiles.ts",
       "import": "./src/profiles.ts"
     },
+    "./sessions": {
+      "types": "./src/sessions.ts",
+      "import": "./src/sessions.ts"
+    },
     "./server": {
       "types": "./src/server.ts",
       "import": "./src/server.ts"

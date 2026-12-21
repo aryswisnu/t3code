@@ -319,15 +319,16 @@ const layerFeedbackStoreProvided = FeedbackStore.layer.pipe(
 );
 const layerBotThreadsProvided = BotThreads.layer.pipe(
   Layer.provide(
-    Layer.mergeAll(layerThreadLaunchProvided, layerThreadManagementProvided).pipe(
-      Layer.provideMerge(layerProjectService),
-    ),
+    Layer.mergeAll(
+      layerThreadLaunchProvided,
+      layerThreadManagementProvided,
+      layerAgentSessionImporterProvided,
+    ).pipe(Layer.provideMerge(layerProjectService)),
   ),
 );
 const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
-      layerBotThreadsProvided,
       layerThreadLaunchProvided,
       layerThreadManagementProvided,
       layerManagedProjectFoldersProvided,

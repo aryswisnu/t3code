@@ -3219,7 +3219,10 @@ export const layerWsRpc = (
           workflowDefinitions.save(input.name, input.source),
         [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
         [WS_METHODS.botsList]: (_input) => bots.list(),
-        [WS_METHODS.botsEnsureHomeThread]: (input) => botThreads.ensureHomeThread(input),
+        [WS_METHODS.botsListSessions]: (input) =>
+          bots.listSessions(input.id, input.limit).pipe(Effect.map((sessions) => ({ sessions }))),
+        [WS_METHODS.botsNewChat]: (input) => botThreads.newChat(input),
+        [WS_METHODS.botsOpenSession]: (input) => botThreads.openSession(input),
         [WS_METHODS.botsMention]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(botThreads.mention(input)),
