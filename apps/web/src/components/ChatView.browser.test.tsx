@@ -1101,7 +1101,7 @@ it("@ offers bots, and a message that starts with a bot's mention goes to the se
   await expect.element(editor).toHaveTextContent("");
 });
 
-it("a bot's home chat is in the thread list, and the Bots view opens it on the server's terms", async () => {
+it("bot chats stay out of the thread list, and the Bots view opens a bot's chat on the server's terms", async () => {
   const thread = threadWithHistory("thread-plain", 1);
   const home = {
     ...threadWithHistory("thread-bot-home", 1),
@@ -1130,8 +1130,7 @@ it("a bot's home chat is in the thread list, and the Bots view opens it on the s
   });
   await expect.element(page.getByText("Answer 0 for thread-plain.")).toBeVisible();
   await expect.element(page.getByText("Thread thread-plain").first()).toBeVisible();
-  // Clients without a Bots view reach a bot through this row.
-  await expect.element(page.getByText("Reviewer home").first()).toBeVisible();
+  expect(page.getByText("Reviewer home").query()).toBeNull();
 
   await page.getByRole("button", { name: "Bots", exact: true }).click();
   const bot = page.getByRole("button", { name: /Code Reviewer/ });
